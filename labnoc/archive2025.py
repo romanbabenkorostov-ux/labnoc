@@ -1,11 +1,14 @@
 """Карточки двух опытов исходной книги 2025 года для сверки с отчётом."""
 import argparse
+import base64
 import hashlib
 from contextlib import closing
 from html import escape
+from io import BytesIO
 from pathlib import Path
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
 from .design import ROLES, read
@@ -18,10 +21,10 @@ def cell_text(cell):
     return escape(str(cell.value))
 
 
-def render_block(sheet, start, indicators, header, first, last):
+def render_block(sheet, start, end, header, last):
     rows = []
-    cols = list(range(start, start + indicators + 1))
-    for number in [header, *range(first, last + 1)]:
+    cols = range(start, end + 1)
+    for number in range(header, last + 1):
         tag = "th" if number == header else "td"
         cells = [f"<{tag}>{number}</{tag}>"]
         for col in cols:
@@ -29,6 +32,43 @@ def render_block(sheet, start, indicators, header, first, last):
             cells.append(f'<{tag} title="{cell.coordinate}">{cell_text(cell)}</{tag}>')
         rows.append("<tr>" + "".join(cells) + "</tr>")
     return "<table>" + "".join(rows) + "</table>"
+
+
+def excel_download(sheet, sections, title, slug, filename, digest, design):
+    with closing(Workbook()) as workbook:
+        info = workbook.active
+        info.title = "Паспорт"
+        data = workbook.create_sheet(sheet.title)
+        info.append(["Опыт", title])
+        info.append(["Исходная книга", filename])
+        info.append(["SHA-256 книги", digest])
+        info.append(["Версия дизайна", design["ordinal"] if design else "не выбрана"])
+        info.append(["Идентификатор версии", design["id"] if design else None])
+        info.append(["Раздел", "Диапазон в исходной книге и выгрузке"])
+        info.column_dimensions["A"].width = 28
+        info.column_dimensions["B"].width = 78
+        for label, start, end, header, last in sections:
+            bounds = f"{get_column_letter(start)}{header}:{get_column_letter(end)}{last}"
+            info.append([label, f"{sheet.title}!{bounds}"])
+            for row in sheet.iter_rows(min_row=header, max_row=last, min_col=start, max_col=end):
+                for cell in row:
+                    target = data[cell.coordinate]
+                    # openpyxl округляет float при записи. Явное представление
+                    # сохраняет значение при чтении числовой ячейки из XLSX.
+                    target.value = repr(cell.value) if type(cell.value) is float else cell.value
+                    target.data_type = cell.data_type
+                    target.number_format = cell.number_format
+                    if cell.row == header:
+                        target.font = Font(bold=True)
+                        data.column_dimensions[cell.column_letter].width = max(
+                            data.column_dimensions[cell.column_letter].width,
+                            min(52, max(18, len(str(cell.value)) + 2)))
+        data.sheet_view.topLeftCell = f"{get_column_letter(sections[0][1])}1"
+        stream = BytesIO()
+        workbook.save(stream)
+    payload = base64.b64encode(stream.getvalue()).decode("ascii")
+    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return f'<p><a download="2025-{slug}.xlsx" href="data:{mime};base64,{payload}">Скачать данные опыта в Excel</a></p>'
 
 
 def render_evidence(source):
@@ -57,8 +97,8 @@ def render_design(design):
 
 
 def export(book_path, directory, sites_path=None, *, database=None, large_design=None, small_design=None):
-    with book_path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    source = book_path.read_bytes()
+    digest = hashlib.sha256(source).hexdigest()
     sites = load_sites(sites_path, digest)
     if bool(database) != bool(large_design or small_design):
         raise ValueError("Укажите базу и хотя бы одну версию дизайна")
@@ -72,9 +112,9 @@ def export(book_path, directory, sites_path=None, *, database=None, large_design
         evidence = design["evidence"]
         if evidence["file"].casefold() == book_path.name.casefold() and evidence["sha256"] != digest:
             raise ValueError("Содержимое книги отличается от основания дизайна")
-        designs[slug] = render_design(design)
+        designs[slug] = design
     directory.mkdir(parents=True, exist_ok=True)
-    with closing(load_workbook(book_path, data_only=True)) as book:
+    with closing(load_workbook(BytesIO(source), data_only=True)) as book:
         sheet = book["Лист1"]
         regions = [(1, 20, 29), (8, 20, 29), (15, 14, 27)]
         if [sheet[a].value for a in ("A1", "O1")] != ["Большой опыт", "Маленький опыт"]:
@@ -94,14 +134,17 @@ def export(book_path, directory, sites_path=None, *, database=None, large_design
                 f"<p>SHA-256 книги: <code>{digest}</code></p><p>Связанный фрагмент отчёта ЛабНОЦ за 2025 год: {report}. Номер блока отсчитывается от начала тела DOCX.</p>",
             ]
             if slug in designs:
-                parts.append(designs[slug])
+                parts.append(render_design(designs[slug]))
             parts.append(render_sites(sites.get(slug, [])))
+            sections = []
             for start, last_primary, last_total in blocks:
                 column = get_column_letter(start)
-                parts.extend([f"<h2>Показатели, блок {column}</h2>",
-                              render_block(sheet, start, 6 if title == "Большой опыт" else 5, 2, 3, last_primary),
-                              "<h2>Валовое содержание</h2>",
-                              render_block(sheet, start, 3, 23, 24, last_total)])
+                sections.append((f"Показатели, блок {column}", start,
+                                 start + (6 if slug == "large" else 5), 2, last_primary))
+                sections.append((f"Валовое содержание, блок {column}", start, start + 3, 23, last_total))
+            parts.append(excel_download(sheet, sections, title, slug, book_path.name, digest, designs.get(slug)))
+            for label, start, end, header, last in sections:
+                parts.extend([f"<h2>{label}</h2>", render_block(sheet, start, end, header, last)])
             questions = ["Кто подтвердит дизайн и привязку к отчёту?"]
             if slug not in designs:
                 questions.extend(["Какие исполнители отвечают за показатели?", "Кто проводит нормоконтроль?"])
