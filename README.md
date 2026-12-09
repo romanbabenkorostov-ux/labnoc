@@ -18,3 +18,5 @@ python -m labnoc.inventory опыты local/inventory.json
 [Регистрация ряда ИПБС в SQLite и экспорт ODSES](docs/provenance.md).
 
 [Исполнители и направления анализов](docs/performers.md).
+
+[Ситуация опыта и место наблюдения](docs/experiment-sites.md).

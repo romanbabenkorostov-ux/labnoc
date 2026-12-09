@@ -17,3 +17,4 @@
 ## Точки повторного использования
 
 В cca обнаружены contracts/CONTRACT_DIGITAL_SHADOW.md, CONTRACT_EXPERIMENT_KMZ.md, CONTRACT_SQLITE_XLSX_HTML.md, core/uuid7.py и core/uuid_lookup.py. В abn — abn/core/uuid_registry.py, abn/ingest/kmz_photos.py и fotomobile/kmz.py. Это адреса для изучения реализации и межрепозиторного теста. Проверка реестров персон и совместимости форматов ещё предстоит.
+[Два паспорта kek и их геопривязка](../docs/experiment-sites.md). Снимок 8e7c76e содержит общий реестр персон и записи об их вкладе по проектам.

@@ -81,7 +81,7 @@
     {
       "id": "01a25c2e-8a81-7d04-bdcb-26422236d64b",
       "source_name": "Ерин В.",
-      "full_name": null,
+      "full_name": "Ерин Владимир Александрович",
       "reported_position": {
         "text": "Лаборант-исследователь",
         "source": "report2025",
@@ -89,13 +89,25 @@
         "row": 30
       },
       "report_name": "В.А. Ерин",
-      "identity_basis": "Совпадение подтвердил владелец проекта 09.12.2026."
+      "identity_basis": "Совпадение подтвердил владелец проекта 09.12.2026.",
+      "kek": {
+        "code": "P-ERIN",
+        "uuid": "01a1e8e6-fd4a-7745-aa19-fa599d0f86f3",
+        "position": "Младший научный сотрудник",
+        "note": null
+      }
     },
     {
       "id": "01a25c2e-8a81-7093-b57c-25fb2c6278a1",
       "source_name": "Пуликова Е.П.",
-      "full_name": null,
-      "reported_position": null
+      "full_name": "Пуликова Елизавета Петровна",
+      "reported_position": null,
+      "kek": {
+        "code": "P-PULIKOVA",
+        "uuid": "01a1e8e6-fd4a-7747-b3d1-0223def49c29",
+        "position": null,
+        "note": "должность уточнить"
+      }
     },
     {
       "id": "01a25c2e-8a81-7375-a312-f509cb6432b8",
@@ -106,8 +118,14 @@
     {
       "id": "01a25c2e-8a81-72bf-94fa-3a0b59feb62f",
       "source_name": "Аллилуев И.А.",
-      "full_name": null,
-      "reported_position": null
+      "full_name": "Аллилуев Илья Александрович",
+      "reported_position": null,
+      "kek": {
+        "code": "P-ALLILUEV",
+        "uuid": "01a1e8e6-fd4a-7749-a2b0-53d6909c1cb5",
+        "position": null,
+        "note": "автор правок протокола 16.11.2026 (режим рецензирования); организация и должность уточнить"
+      }
     },
     {
       "id": "01a25c2e-8a81-720e-b0a7-5133c1473b2d",
@@ -305,5 +323,12 @@
       ]
     }
   ],
-  "questions": []
+  "questions": [],
+  "kek_registry": {
+    "repository": "romanbabenkorostov-ux/kek",
+    "commit": "8e7c76ec9c31e6b2766a173a9984cefd7b6df827",
+    "people_file": "fixtures/_registry/исполнители.json",
+    "uuid_file": "fixtures/_registry/uuid.json",
+    "people_checked": 9
+  }
 }

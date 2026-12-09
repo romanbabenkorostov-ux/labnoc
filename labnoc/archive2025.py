@@ -9,6 +9,9 @@ from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
 
+from .sites import load_sites, render_sites
+
+
 def cell_text(cell):
     if cell.value is None:
         return "нет значения"
@@ -28,9 +31,10 @@ def render_block(sheet, start, indicators, header, first, last):
     return "<table>" + "".join(rows) + "</table>"
 
 
-def export(book_path, directory):
+def export(book_path, directory, sites_path=None):
     with book_path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    sites = load_sites(sites_path, digest)
     directory.mkdir(parents=True, exist_ok=True)
     with closing(load_workbook(book_path, data_only=True)) as book:
         sheet = book["Лист1"]
@@ -51,6 +55,7 @@ def export(book_path, directory):
                 f"<h1>{title}</h1><p>Архивная карточка для сверки. Источник: {escape(book_path.name)}, лист «Лист1». Первый столбец каждой таблицы указывает строку Excel, подсказка ячейки — её адрес.</p>",
                 f"<p>SHA-256 книги: <code>{digest}</code></p><p>Связанный фрагмент отчёта ЛабНОЦ за 2025 год: {report}. Номер блока отсчитывается от начала тела DOCX.</p>",
             ]
+            parts.append(render_sites(sites.get(slug, [])))
             for start, last_primary, last_total in blocks:
                 column = get_column_letter(start)
                 parts.extend([f"<h2>Показатели, блок {column}</h2>",
@@ -65,5 +70,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workbook", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--sites", type=Path, help="Места наблюдения для конкретной версии книги (JSON)")
     args = parser.parse_args()
-    export(args.workbook, args.output)
+    export(args.workbook, args.output, args.sites)
