@@ -1,0 +1,7 @@
+опыты/
+local/
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
