@@ -1,6 +1,5 @@
 """Карточки двух опытов исходной книги 2025 года для сверки с отчётом."""
 import argparse
-import base64
 import hashlib
 from contextlib import closing
 from html import escape
@@ -11,6 +10,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
+from .workbook_link import workbook_link
 from .design import ROLES, read
 from .sites import load_sites, render_sites
 
@@ -64,11 +64,7 @@ def excel_download(sheet, sections, title, slug, filename, digest, design):
                             data.column_dimensions[cell.column_letter].width,
                             min(52, max(18, len(str(cell.value)) + 2)))
         data.sheet_view.topLeftCell = f"{get_column_letter(sections[0][1])}1"
-        stream = BytesIO()
-        workbook.save(stream)
-    payload = base64.b64encode(stream.getvalue()).decode("ascii")
-    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    return f'<p><a download="2025-{slug}.xlsx" href="data:{mime};base64,{payload}">Скачать данные опыта в Excel</a></p>'
+        return workbook_link(workbook, f"2025-{slug}.xlsx")
 
 
 def render_evidence(source):
