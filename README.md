@@ -16,3 +16,5 @@ python -m labnoc.inventory опыты local/inventory.json
 [Предметный указатель книг и отчётов](spec/CROSSWALK.md) включает команды воспроизведения сверки ИПБС.
 
 [Регистрация ряда ИПБС в SQLite и экспорт ODSES](docs/provenance.md).
+
+[Исполнители и направления анализов](docs/performers.md).
