@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import shutil
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,6 +24,25 @@ def database(path):
     return create_engine(URL.create("sqlite", database=str(path)), connect_args={"timeout": 30})
 
 
+@contextmanager
+def archive_writer(db_path):
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    engine = database(db_path)
+    try:
+        with engine.connect() as conn:
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+            conn.exec_driver_sql("PRAGMA recursive_triggers=ON")
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            config = Config()
+            config.set_main_option("script_location", str(HERE / "migrations").replace("%", "%%"))
+            config.attributes["connection"] = conn
+            command.upgrade(config, "head")
+            yield conn
+            conn.commit()
+    finally:
+        engine.dispose()
+
+
 def snapshot(source, target):
     shutil.copyfile(source, target)
     with target.open("rb") as stream:
@@ -40,39 +60,27 @@ def register(db_path, workbook, report, author, reason, previous=None):
         pairs = compare(book_copy, report_copy)
     if len(pairs) != 18 or not all(item["equal"] for item in pairs):
         raise ValueError("Для регистрации требуется совпадение всех 18 значений")
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    engine = database(db_path)
-    try:
-        with engine.connect() as conn:
-            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
-            conn.exec_driver_sql("PRAGMA recursive_triggers=ON")
-            conn.exec_driver_sql("BEGIN IMMEDIATE")
-            config = Config()
-            config.set_main_option("script_location", str(HERE / "migrations").replace("%", "%%"))
-            config.attributes["connection"] = conn
-            command.upgrade(config, "head")
-            existing = conn.exec_driver_sql("SELECT id FROM revision WHERE series=? AND book=? AND report=?",
-                                            (SERIES, book_hash, report_hash)).scalar_one_or_none()
-            if existing:
-                return existing
-            head = conn.exec_driver_sql("SELECT id,ordinal FROM revision WHERE series=? ORDER BY ordinal DESC LIMIT 1",
-                                        (SERIES,)).first()
-            if previous != (head.id if head else None):
-                raise ValueError("Укажите текущую исходную редакцию в --previous")
-            revision = "urn:uuid:" + str(uuid4())
-            for digest in (book_hash, report_hash):
-                conn.exec_driver_sql("INSERT INTO source(digest) VALUES (?) ON CONFLICT(digest) DO NOTHING", (digest,))
-            conn.exec_driver_sql("INSERT INTO revision VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                                 (revision, SERIES, head.ordinal + 1 if head else 1, previous,
-                                  author.strip(), reason.strip(), datetime.now(timezone.utc).isoformat(),
-                                  book_hash, report_hash, workbook.name, report.name))
-            conn.execute(text("""INSERT INTO observation VALUES
-                (:rev,:sheet,:cell,:metal,:form,:level,:excel,:block,:table_row,:table_column,:component)"""),
-                         [dict(p, rev=revision, component=1 if p["form"] == "оксид" else 2) for p in pairs])
-            conn.commit()
-            return revision
-    finally:
-        engine.dispose()
+    with archive_writer(db_path) as conn:
+        existing = conn.exec_driver_sql("SELECT id FROM revision WHERE series=? AND book=? AND report=?",
+                                        (SERIES, book_hash, report_hash)).scalar_one_or_none()
+        if existing:
+            return existing
+        head = conn.exec_driver_sql("SELECT id,ordinal FROM revision WHERE series=? ORDER BY ordinal DESC LIMIT 1",
+                                    (SERIES,)).first()
+        if previous != (head.id if head else None):
+            raise ValueError("Укажите текущую исходную редакцию в --previous")
+        revision = "urn:uuid:" + str(uuid4())
+        for digest in (book_hash, report_hash):
+            conn.exec_driver_sql("INSERT INTO source(digest) VALUES (?) ON CONFLICT(digest) DO NOTHING", (digest,))
+        conn.exec_driver_sql("INSERT INTO revision VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                             (revision, SERIES, head.ordinal + 1 if head else 1, previous,
+                              author.strip(), reason.strip(), datetime.now(timezone.utc).isoformat(),
+                              book_hash, report_hash, workbook.name, report.name))
+        conn.execute(text("""INSERT INTO observation VALUES
+            (:rev,:sheet,:cell,:metal,:form,:level,:excel,:block,:table_row,:table_column,:component)"""),
+                     [dict(p, rev=revision, component=1 if p["form"] == "оксид" else 2) for p in pairs])
+        return revision
+
 
 
 def export_revision(db_path, revision):

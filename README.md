@@ -20,3 +20,5 @@ python -m labnoc.inventory опыты local/inventory.json
 [Исполнители и направления анализов](docs/performers.md).
 
 [Ситуация опыта и место наблюдения](docs/experiment-sites.md).
+
+[Регистрация дизайна и назначений по документам](docs/design.md).

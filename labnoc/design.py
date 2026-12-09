@@ -1,0 +1,99 @@
+﻿"""Регистрация и чтение версий дизайна опыта."""
+import argparse
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .provenance import archive_writer, database
+
+ROLES = ("постановщик", "руководитель дизайна", "исполнитель", "нормоконтроль")
+REGISTRY = Path(__file__).resolve().parents[1] / "spec" / "performers.json"
+
+
+def required(record, key):
+    value = record.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Заполните поле {key}")
+    return value.strip()
+
+
+def evidence(record, directory):
+    path = directory / required(record, "file")
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"file": path.name, "sha256": digest, "locator": required(record, "locator")}
+
+
+def register(db_path, form, author, reason, previous=None):
+    if not author.strip() or not reason.strip():
+        raise ValueError("Укажите автора и основание редакции")
+    data = json.loads(form.read_text(encoding="utf-8-sig"))
+    experiment = required(data, "experiment")
+    people = {p["id"]: p["full_name"] for p in json.loads(REGISTRY.read_bytes())["people"]}
+    roles = []
+    if not isinstance(data.get("assignments"), list):
+        raise ValueError("Укажите массив assignments")
+    seen = set()
+    for item in data["assignments"]:
+        role, person, scope = (required(item, key) for key in ("role", "person", "scope"))
+        if role not in ROLES or person not in people:
+            raise ValueError("Проверьте роль и UUID специалиста")
+        key = (role, person, scope)
+        if key in seen:
+            raise ValueError("Назначение повторяется")
+        seen.add(key)
+        roles.append({"role": role, "person": person, "full_name": people[person],
+                      "scope": scope, "evidence": evidence(item["evidence"], form.parent)})
+    snapshot = {"experiment": experiment, "description": required(data, "description"),
+                "evidence": evidence(data["evidence"], form.parent), "assignments": roles,
+                "previous": previous, "author": author.strip(), "reason": reason.strip()}
+    body = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    identifier = hashlib.sha256(body.encode()).hexdigest()
+    with archive_writer(db_path) as conn:
+        if conn.exec_driver_sql("SELECT id FROM design_revision WHERE id=?", (identifier,)).first():
+            return identifier
+        head = conn.exec_driver_sql(
+            "SELECT id,ordinal FROM design_revision WHERE experiment=? ORDER BY ordinal DESC LIMIT 1",
+            (experiment,)).first()
+        if previous != (head.id if head else None):
+            raise ValueError("Укажите текущую версию этого опыта в --previous")
+        conn.exec_driver_sql("INSERT INTO design_revision VALUES (?,?,?,?,?,?)",
+                             (identifier, experiment, head.ordinal + 1 if head else 1, previous,
+                              datetime.now(timezone.utc).isoformat(), body))
+    return identifier
+
+
+def read(db_path, revision):
+    if not db_path.is_file():
+        raise FileNotFoundError(db_path)
+    engine = database(db_path)
+    try:
+        with engine.connect() as conn:
+            row = conn.exec_driver_sql("SELECT * FROM design_revision WHERE id=?", (revision,)).one()
+            return dict(json.loads(row.snapshot), id=row.id, ordinal=row.ordinal, recorded=row.recorded)
+    finally:
+        engine.dispose()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    add = sub.add_parser("register")
+    add.add_argument("database", type=Path)
+    add.add_argument("form", type=Path)
+    add.add_argument("--author", required=True)
+    add.add_argument("--reason", required=True)
+    add.add_argument("--previous")
+    show = sub.add_parser("show")
+    show.add_argument("database", type=Path)
+    show.add_argument("revision")
+    args = parser.parse_args()
+    if args.action == "register":
+        print(register(args.database, args.form, args.author, args.reason, args.previous))
+    else:
+        print(json.dumps(read(args.database, args.revision), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
