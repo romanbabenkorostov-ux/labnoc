@@ -41,8 +41,8 @@ def export(book_path, directory):
             if any(sheet.cell(r, start).value != "Вариант" for r in (2, 23)):
                 raise ValueError("Проверьте положение таблиц вариантов")
         for title, slug, blocks, report in [
-            ("Большой опыт", "large", regions[:2], "раздел 2.1.4, блок 423"),
-            ("Маленький опыт", "small", regions[2:], "раздел 2.3, обсуждение валового азота в блоке 819"),
+            ("Большой опыт", "large", regions[:2], "раздел 2.1.4, рисунки 2.1.28–2.1.31 (блоки 430, 436, 445, 453)"),
+            ("Маленький опыт", "small", regions[2:], "раздел 2.3, рисунки 2.3.8–2.3.11 (блоки 822, 828, 836, 844)"),
         ]:
             parts = [
                 '<!doctype html><html lang="ru"><meta charset="utf-8">',
@@ -54,7 +54,7 @@ def export(book_path, directory):
             for start, last_primary, last_total in blocks:
                 column = get_column_letter(start)
                 parts.extend([f"<h2>Показатели, блок {column}</h2>",
-                              render_block(sheet, start, 5, 2, 3, last_primary),
+                              render_block(sheet, start, 6 if title == "Большой опыт" else 5, 2, 3, last_primary),
                               "<h2>Валовое содержание</h2>",
                               render_block(sheet, start, 3, 23, 24, last_total)])
             parts.append("<h2>Вопросы для выпуска</h2><ul><li>Кто подтвердит дизайн и привязку к отчёту?</li><li>Какие исполнители отвечают за показатели?</li><li>Кто проводит нормоконтроль?</li></ul></html>")
