@@ -7,6 +7,10 @@
     "report2025": {
       "file": "ЛабНОЦ_2025_ИТОГ_2026-10-27.docx",
       "sha256": "1d41a9013dba3306d0dddad3d3cde444cafa8df5298f23d3b8fdb11d4e7062f4"
+    },
+    "academy": {
+      "file": "employees_academy.md",
+      "sha256": "02a7c6e1d96394157ef22319f524d63e24d993758cfb33dcb6f34e9559a0bf90"
     }
   },
   "registry_search": [
@@ -35,48 +39,90 @@
     {
       "id": "01a25c2e-8a81-70bb-9785-80920bc5de1f",
       "source_name": "Замулина И.В.",
-      "full_name": null,
-      "reported_position": null
+      "full_name": "Замулина Инна Валерьевна",
+      "reported_position": null,
+      "academy": {
+        "source": "academy",
+        "line": 49,
+        "positions": [
+          "Старший преподаватель"
+        ]
+      }
     },
     {
       "id": "01a25c2e-8a81-7602-8166-1a11ad41df9f",
       "source_name": "Дудникова Т.С.",
-      "full_name": null,
-      "reported_position": null
+      "full_name": "Дудникова Тамара Сергеевна",
+      "reported_position": null,
+      "academy": {
+        "source": "academy",
+        "line": 111,
+        "positions": [
+          "Младший научный сотрудник"
+        ]
+      }
     },
     {
       "id": "01a25c2e-8a81-764d-9c88-511ab59e90bc",
       "source_name": "Бауэр Т.В.",
-      "full_name": null,
+      "full_name": "Бауэр Татьяна Владимировна",
       "reported_position": {
         "text": "Вед. научн. сотр.,канд. биол. наук",
         "source": "report2025",
         "table": 2,
         "row": 4
+      },
+      "academy": {
+        "source": "academy",
+        "line": 90,
+        "positions": [
+          "Ведущий научный сотрудник"
+        ]
       }
     },
     {
       "id": "01a25c2e-8a81-7e06-8f07-f63da2919b71",
       "source_name": "Бурачевская М.В.",
-      "full_name": null,
-      "reported_position": null
+      "full_name": "Бурачевская Марина Викторовна",
+      "reported_position": null,
+      "academy": {
+        "source": "academy",
+        "line": 96,
+        "positions": [
+          "Ведущий научный сотрудник"
+        ]
+      }
     },
     {
       "id": "01a25c2e-8a81-72c1-86e0-fd2295f18aea",
       "source_name": "Черникова Н.П.",
-      "full_name": null,
+      "full_name": "Черникова Наталья Петровна",
       "reported_position": {
         "text": "Научный сотрудник",
         "source": "report2025",
         "table": 2,
         "row": 22
+      },
+      "academy": {
+        "source": "academy",
+        "line": 183,
+        "positions": [
+          "Научный сотрудник"
+        ]
       }
     },
     {
       "id": "01a25c2e-8a81-75ad-86d5-b6fa29236237",
       "source_name": "Бирюкова О.А.",
-      "full_name": null,
-      "reported_position": null
+      "full_name": "Бирюкова Ольга Александровна",
+      "reported_position": null,
+      "academy": {
+        "source": "academy",
+        "line": 367,
+        "positions": [
+          "профессор"
+        ]
+      }
     },
     {
       "id": "01a25c2e-8a81-7d04-bdcb-26422236d64b",
@@ -95,6 +141,14 @@
         "uuid": "01a1e8e6-fd4a-7745-aa19-fa599d0f86f3",
         "position": "Младший научный сотрудник",
         "note": null
+      },
+      "academy": {
+        "source": "academy",
+        "line": 114,
+        "positions": [
+          "Инженер",
+          "Младший научный сотрудник"
+        ]
       }
     },
     {
@@ -107,13 +161,27 @@
         "uuid": "01a1e8e6-fd4a-7747-b3d1-0223def49c29",
         "position": null,
         "note": "должность уточнить"
+      },
+      "academy": {
+        "source": "academy",
+        "line": 155,
+        "positions": [
+          "Младший научный сотрудник"
+        ]
       }
     },
     {
       "id": "01a25c2e-8a81-7375-a312-f509cb6432b8",
       "source_name": "Горовцов А.В.",
-      "full_name": null,
-      "reported_position": null
+      "full_name": "Горовцов Андрей Владимирович",
+      "reported_position": null,
+      "academy": {
+        "source": "academy",
+        "line": 17,
+        "positions": [
+          "Доцент"
+        ]
+      }
     },
     {
       "id": "01a25c2e-8a81-72bf-94fa-3a0b59feb62f",
@@ -125,13 +193,27 @@
         "uuid": "01a1e8e6-fd4a-7749-a2b0-53d6909c1cb5",
         "position": null,
         "note": "автор правок протокола 16.11.2026 (режим рецензирования); организация и должность уточнить"
+      },
+      "academy": {
+        "source": "academy",
+        "line": 79,
+        "positions": [
+          "Старший научный сотрудник"
+        ]
       }
     },
     {
       "id": "01a25c2e-8a81-720e-b0a7-5133c1473b2d",
       "source_name": "Федоренко А.Г.",
-      "full_name": null,
-      "reported_position": null
+      "full_name": "Федоренко Алексей Григорьевич",
+      "reported_position": null,
+      "academy": {
+        "source": "academy",
+        "line": 174,
+        "positions": [
+          "Ведущий научный сотрудник"
+        ]
+      }
     }
   ],
   "groups": [
