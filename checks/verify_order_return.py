@@ -12,6 +12,29 @@ from labnoc.order_return import read_receipt, receive
 
 
 class WorkbookReturn(unittest.TestCase):
+    def test_reordered_rows_keep_identity_and_return_address(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "sorted.xlsx"
+            db, draft_id, _, _ = example(root, out)
+            with closing(load_workbook(out)) as book:
+                sheet = book["Результаты"]
+                plan = list(sheet.values)[1:]
+                for dest, row in enumerate(reversed(plan), 2):
+                    for col, value in enumerate(row[:3], 1):
+                        sheet.cell(dest, col).value = value
+                    sheet.cell(dest, 4).value = dest
+                book.save(out)
+            receipt = read_receipt(db, receive(db, out))
+            self.assertEqual([(r["key"], r["cell"], r["value"]) for r in receipt["results"]],
+                             [(row[0], f"Результаты!D{pos}", pos)
+                              for pos, row in enumerate(reversed(plan), 2)])
+            result = search.search(db, **assignment.read(db, draft_id)["criteria"])
+            self.assertCountEqual([(r["variant"], r["repeat"], r["value"], r["locations"][0]["cell"])
+                                   for r in result["observations"]],
+                                  [(row[1], row[2], pos, f"D{pos}")
+                                   for pos, row in enumerate(reversed(plan), 2)])
+
     def test_receive_and_correct(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
