@@ -6,7 +6,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from .coverage15 import reduction_ratios
 from .inventory import WORD, write_json
@@ -39,18 +39,22 @@ def register(path, revision, report):
     return len(ratios)
 
 
-def export(path, revision):
+def export(path, revision, *, optional=False):
     if not path.is_file():
         raise FileNotFoundError(path)
     engine = database(path)
     try:
         with engine.connect() as conn:
+            if optional and not inspect(conn).has_table("reduction_ratio"):
+                return None
             rows = conn.exec_driver_sql("""SELECT m.metal,m.level,r.sheet,r.micro_cell,m.value AS micro_value,
                 r.nano_cell,n.value AS nano_value,r.calculated,r.reported,r.block,r.row_num,r.col_num
                 FROM reduction_ratio r JOIN observation m ON (m.revision,m.sheet,m.cell) =
                 (r.revision,r.sheet,r.micro_cell) JOIN observation n ON (n.revision,n.sheet,n.cell) =
                 (r.revision,r.sheet,r.nano_cell) WHERE r.revision=? ORDER BY r.row_num,r.col_num""",
                 (revision,)).mappings().all()
+            if optional and not rows:
+                return None
             if len(rows) != 9:
                 raise ValueError("Для выбранной редакции нет полного ряда таблицы 1.5.2")
             src = conn.exec_driver_sql("SELECT book_name,book AS book_sha256,report_name,report AS report_sha256 "

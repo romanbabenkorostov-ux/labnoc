@@ -8,6 +8,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
+from . import ratios
 from .provenance import export_revision
 from .workbook_link import workbook_link
 
@@ -28,7 +29,25 @@ def add_row(sheet, values):
             cell.data_type = "n"
 
 
-def render(document):
+def append_table(workbook, parts, name, headers, rows, sheet_column):
+    sheet = workbook.create_sheet(name)
+    sheet.freeze_panes = "D2"
+    parts.append("<table><thead>")
+    for index, values in enumerate((headers, *rows)):
+        tag = "td" if index else "th"
+        parts.append("<tr>" + "".join(f"<{tag}>{escape(str(v))}</{tag}>" for v in values) + "</tr>")
+        if index == 0:
+            parts.append("</thead><tbody>")
+        add_row(sheet, values)
+    for col, header in enumerate(headers, 1):
+        sheet.cell(1, col).font = Font(bold=True)
+        sheet.column_dimensions[get_column_letter(col)].width = max(15, len(header) + 3)
+    sheet.column_dimensions[sheet_column].width = 30
+    sheet.auto_filter.ref = sheet.dimensions
+    parts.append("</tbody></table>")
+
+
+def render(document, derived=None):
     observations = document["observations"]
     first = observations[0]
     meta = [("Редакция ряда", document["id"]), ("Зарегистрирована", document["recordedAt"]),
@@ -39,8 +58,12 @@ def render(document):
     for label, src in zip(("Excel", "Word"), document["sources"], strict=True):
         meta.extend([(f"Источник {label}", src["filename"]), (f"SHA-256 {label}", src["sha256"])])
 
-    def cells(tag, values):
-        return "".join(f"<{tag}>{escape(str(value))}</{tag}>" for value in values)
+    if derived:
+        if derived["revision"] != document["id"]:
+            raise ValueError("Коэффициенты относятся к другой редакции")
+        meta.append(("Формула таблицы 1.5.2", "(100 − ИПБС нано) / (100 − ИПБС микро)"))
+    else:
+        meta.append(("Таблица 1.5.2", "Коэффициенты для этой редакции ещё не зарегистрированы"))
 
     parts = ['<!doctype html><html lang="ru"><meta charset="utf-8">',
              f"<title>{TITLE}</title><style>body{{font:16px system-ui;margin:2rem;color:#173733}}"
@@ -57,31 +80,30 @@ def render(document):
         add_row(info, ("Адрес Word", LEGEND))
         info.column_dimensions["A"].width = 26
         info.column_dimensions["B"].width = 100
-        sheet = workbook.create_sheet("Наблюдения")
-        sheet.freeze_panes = "D2"
-        add_row(sheet, HEADERS)
-        for col, header in enumerate(HEADERS, 1):
-            sheet.cell(1, col).font = Font(bold=True)
-            sheet.column_dimensions[get_column_letter(col)].width = max(15, len(header) + 3)
-        sheet.column_dimensions["E"].width = 30
-        parts.extend(["</dl>", f"<p>{LEGEND}</p>", "<table><thead><tr>",
-                      cells("th", HEADERS), "</tr></thead><tbody>"])
+        parts.extend(["</dl>", f"<p>{LEGEND}</p>", "<h2>Наблюдения · таблица 1.5.1</h2>"])
+        rows = []
         for obs in observations:
             book, report = obs["locations"]
-            values = (obs["substance"], obs["form"], obs["level"], obs["value"],
-                      book["sheet"], book["cell"], report["block"], report["row"],
-                      report["column"], report["component"])
-            add_row(sheet, values)
-            parts.append("<tr>" + cells("td", values) + "</tr>")
-        sheet.auto_filter.ref = sheet.dimensions
-        parts.extend(["</tbody></table>", workbook_link(workbook, "ipbs-1.5.1.xlsx"), "</html>"])
+            rows.append((obs["substance"], obs["form"], obs["level"], obs["value"],
+                         book["sheet"], book["cell"], report["block"], report["row"],
+                         report["column"], report["component"]))
+        append_table(workbook, parts, "Наблюдения", HEADERS, rows, "E")
+        if derived:
+            parts.append("<h2>Коэффициенты · таблица 1.5.2</h2>")
+            headers = ("Металл", "Уровень", "Лист Excel", "Ячейка микро", "ИПБС микро, %",
+                       "Ячейка нано", "ИПБС нано, %", "Расчёт", "В отчёте", "Блок Word", "Строка", "Столбец")
+            keys = ("metal", "level", "sheet", "micro_cell", "micro_value", "nano_cell", "nano_value",
+                    "calculated", "reported", "block", "row_num", "col_num")
+            rows = [tuple(row[k] for k in keys) for row in derived["coefficients"]]
+            append_table(workbook, parts, "Коэффициенты", headers, rows, "C")
+        parts.extend([workbook_link(workbook, "ipbs-1.5.1.xlsx"), "</html>"])
     return "\n".join(parts)
 
 
 def export(database, revision, output):
     if output.suffix.lower() != ".html" or output.resolve() == database.resolve():
         raise ValueError("Укажите отдельный выходной файл .html")
-    html = render(export_revision(database, revision))
+    html = render(export_revision(database, revision), ratios.export(database, revision, optional=True))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(html, encoding="utf-8")
 

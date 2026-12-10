@@ -10,7 +10,8 @@ from openpyxl import load_workbook
 from jsonschema import validate
 from labnoc.inventory import WORD,write_json
 from labnoc.provenance import register,export_revision
-from labnoc import ratios
+from labnoc import ratios, ipbs_card
+from checks.verify_ipbs_card import CardTable
 
 
 def verify_ratio_history(db, first, second, report, changed_book, changed_report, directory):
@@ -47,6 +48,15 @@ def verify_ratio_history(db, first, second, report, changed_book, changed_report
     new = ratios.export(db, third)["coefficients"][0]
     assert (new["micro_value"], new["nano_value"], new["calculated"], new["reported"]) == (84, 73, 27/16, 1.7)
     assert ratios.export(db, first) == baseline
+    for revision, expected in ((first, "1.8"), (second, None), (third, "1.6875")):
+        card = directory / "revision.html"
+        ipbs_card.export(db, revision, card)
+        table = CardTable()
+        table.feed(card.read_text(encoding="utf-8"))
+        if expected is None:
+            assert len(table.rows) == 19
+        else:
+            assert len(table.rows) == 29 and table.rows[20][7] == expected
 
 
 def verify(args, tmp_root):
