@@ -11,7 +11,7 @@ from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
 from .workbook_link import workbook_link
-from .design import ROLES, read
+from .design import research_fields, ROLES, read
 from .sites import load_sites, render_sites
 
 
@@ -44,6 +44,9 @@ def excel_download(sheet, sections, title, slug, filename, digest, design):
         info.append(["SHA-256 книги", digest])
         info.append(["Версия дизайна", design["ordinal"] if design else "не выбрана"])
         info.append(["Идентификатор версии", design["id"] if design else None])
+        for label, value in research_fields(design or {}):
+            info.append([label, value])
+            info.cell(info.max_row, 2).data_type = "s"
         info.append(["Раздел", "Диапазон в исходной книге и выгрузке"])
         info.column_dimensions["A"].width = 28
         info.column_dimensions["B"].width = 78
@@ -77,6 +80,8 @@ def render_design(design):
              f"<p>{escape(design['description'])}</p>",
              f"<p>Идентификатор версии <code>{escape(design['id'])}</code></p>",
              f"<p>Основание дизайна — {render_evidence(design['evidence'])}</p>"]
+    for label, value in research_fields(design):
+        parts.append(f"<p>{label} — {escape(value)}</p>")
     if design.get("files"):
         parts.append("<h3>Файлы опыта</h3><ul>")
         for attachment in design["files"]:

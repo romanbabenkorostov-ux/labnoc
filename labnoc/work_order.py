@@ -29,7 +29,7 @@ def order_fields(identifier, issued, draft, snapshot):
                     ("Среда", criteria["environment"]), ("Показатель", criteria["indicator"]),
                     ("Форма", criteria.get("form")), ("Уровень", criteria.get("level")),
                     ("Метод", plan["method"]), ("Единица", plan["unit"]),
-                    ("Заполнение", "Внесите значение и при необходимости комментарий в строку соответствующей повторности.")]
+                    ("Заполнение", "Внесите значение и при необходимости комментарий в строку соответствующей повторности.")] + design.research_fields(snapshot)
 
 
 def planned_rows(identifier, plan):

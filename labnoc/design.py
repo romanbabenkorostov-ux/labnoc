@@ -50,6 +50,9 @@ def register(db_path, form, author, reason, previous=None):
     snapshot = {"experiment": experiment, "description": required(data, "description"),
                 "evidence": evidence(data["evidence"], form.parent), "assignments": roles,
                 "previous": previous, "author": author.strip(), "reason": reason.strip()}
+    for key in ("project", "hypothesis"):
+        if key in data:
+            snapshot[key] = required(data, key)
     if "files" in data:
         if not isinstance(data["files"], list):
             raise ValueError("Укажите массив files")
@@ -116,6 +119,11 @@ def read(db_path, revision):
         engine.dispose()
 
 
+def research_fields(snapshot):
+    return [(label, snapshot[key]) for key, label in (("project", "Проект"), ("hypothesis", "Гипотеза"))
+            if key in snapshot]
+
+
 def export_files(snapshot):
     context = json.loads(Path(__file__).with_name("odses-context.jsonld").read_text(
         encoding="utf-8"))["@context"]
@@ -124,6 +132,11 @@ def export_files(snapshot):
     document = {"@context": context, "id": "urn:sha256:" + snapshot["id"], "type": "prov:Plan",
                 "dct:subject": snapshot["experiment"], "dct:description": snapshot["description"],
                 "sources": []}
+    if "project" in snapshot:
+        document["dct:isPartOf"] = {"type": "http://xmlns.com/foaf/0.1/Project",
+                                    "dct:title": snapshot["project"]}
+    if "hypothesis" in snapshot:
+        document["urn:labnoc:design:hypothesis"] = snapshot["hypothesis"]
     if snapshot["previous"]:
         document["prov:wasRevisionOf"] = {"id": "urn:sha256:" + snapshot["previous"]}
     for item in snapshot.get("files", []):
