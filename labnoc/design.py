@@ -133,6 +133,27 @@ def export_files(snapshot):
     return document
 
 
+def evidence_location(item):
+    return {"type": "Locator", "dct:description": item["locator"],
+            "file": {"id": "urn:sha256:" + item["sha256"], "type": "SourceFile",
+                     "filename": item["file"], "sha256": item["sha256"]}}
+
+
+def export_assignments(snapshot):
+    document = export_files(snapshot)
+    document.update(author=snapshot["author"], reason=snapshot["reason"],
+                    recordedAt=snapshot["recorded"], locations=[evidence_location(snapshot["evidence"])])
+    document["prov:qualifiedAttribution"] = [
+        {"type": "prov:Attribution",
+         "prov:agent": {"id": "urn:uuid:" + assignment["person"], "type": "prov:Person",
+                        "http://www.w3.org/2000/01/rdf-schema#label": assignment["full_name"]},
+         "prov:hadRole": {"type": "prov:Role",
+                          "http://www.w3.org/2000/01/rdf-schema#label": assignment["role"]},
+         "dct:description": assignment["scope"], "locations": [evidence_location(assignment["evidence"])]}
+        for assignment in snapshot["assignments"]]
+    return document
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -145,13 +166,16 @@ def main():
     show = sub.add_parser("show")
     show.add_argument("database", type=Path)
     show.add_argument("revision")
-    export = sub.add_parser("export-files")
-    export.add_argument("database", type=Path)
-    export.add_argument("revision")
-    export.add_argument("output", type=Path)
+    for name in ("export-files", "export-assignments"):
+        export = sub.add_parser(name)
+        export.add_argument("database", type=Path)
+        export.add_argument("revision")
+        export.add_argument("output", type=Path)
     args = parser.parse_args()
     if args.action == "register":
         print(register(args.database, args.form, args.author, args.reason, args.previous))
+    elif args.action == "export-assignments":
+        write_json(args.output, export_assignments(read(args.database, args.revision)))
     elif args.action == "export-files":
         write_json(args.output, export_files(read(args.database, args.revision)))
     else:
