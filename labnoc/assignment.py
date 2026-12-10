@@ -40,13 +40,14 @@ def read(path, identifier):
     try:
         with engine.connect() as conn:
             row = conn.exec_driver_sql("""SELECT d.id,d.created,d.search_id,s.recorded,s.revision,
-                s.criteria FROM assignment_draft d JOIN observation_search s ON s.id=d.search_id
+                s.criteria,s.matches FROM assignment_draft d JOIN observation_search s ON s.id=d.search_id
                 WHERE d.id=?""", (identifier,)).mappings().one_or_none()
             if row is None:
                 raise ValueError("Черновик с указанным идентификатором отсутствует")
             return dict(id=row["id"], status="черновик", created=row["created"], search_id=row["search_id"],
                         search_recorded=row["recorded"], series=SERIES, revision=row["revision"],
-                        criteria=json.loads(row["criteria"]))
+                        criteria=json.loads(row["criteria"]),
+                        research=json.loads(row["matches"]).get("research", {}))
     finally:
         engine.dispose()
 
@@ -72,10 +73,14 @@ def workbook(draft, output):
             sheet.append([label, draft["criteria"].get(key, "Не задано в запросе")])
             sheet.cell(sheet.max_row, 2).data_type = "s"
         sheet.append(["План опыта", "Заполните выделенные поля перед согласованием задания."])
-        for label in ("Гипотеза", "Лаборатория", "Исполнитель", "Метод и единица",
+        for label in ("Проект", "Гипотеза", "Лаборатория", "Исполнитель", "Метод и единица",
                       "Варианты и контроль", "Повторности", "Версия дизайна"):
-            sheet.append([label, None])
+            key = {"Проект": "project", "Гипотеза": "hypothesis"}.get(label)
+            value = draft.get("research", {}).get(key)
+            sheet.append([label, value])
             cell = sheet.cell(sheet.max_row, 2)
+            if value is not None:
+                cell.data_type = "s"
             cell.fill = PatternFill("solid", fgColor="FFF0C2")
             cell.alignment = Alignment(wrap_text=True, vertical="top")
             sheet.row_dimensions[sheet.max_row].height = 30

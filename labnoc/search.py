@@ -48,7 +48,8 @@ def add_returns(conn, expected, sources, matches, missing):
                 matches.append(record)
 
 
-def search(path, substance, environment, indicator, *, form=None, level=None, revision=None):
+def search(path, substance, environment, indicator, *, form=None, level=None, revision=None,
+           project=None, hypothesis=None):
     if not path.is_file():
         raise FileNotFoundError(path)
     criteria = dict(substance=substance, environment=environment, indicator=indicator)
@@ -56,6 +57,12 @@ def search(path, substance, environment, indicator, *, form=None, level=None, re
     if any(not isinstance(value, str) or not value.strip() for value in criteria.values()):
         raise ValueError("Укажите непустое значение каждого условия")
     expected = {key: normalize(value) for key, value in criteria.items()}
+    research = {}
+    for key, value in (("project", project), ("hypothesis", hypothesis)):
+        if value is not None:
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"Укажите непустое значение {key}")
+            research[key] = value.strip()
     include_returns = revision is None
     with archive_writer(path) as conn:
         if revision is None:
@@ -76,6 +83,8 @@ def search(path, substance, environment, indicator, *, form=None, level=None, re
             add_returns(conn, expected, sources, matches, missing)
         snapshot = dict(sources=sources, observations=matches, missing=missing,
                         scope="archive_and_returns" if include_returns else "archive_revision")
+        if research:
+            snapshot["research"] = research
         result = dict(id=str(uuid4()), recorded=datetime.now(timezone.utc).isoformat(), series=SERIES,
                       revision=revision, criteria=criteria, **snapshot)
         conn.exec_driver_sql("INSERT INTO observation_search VALUES (?,?,?,?,?)",
@@ -104,7 +113,7 @@ def main():
     find.add_argument("database", type=Path)
     for field in ("substance", "environment", "indicator"):
         find.add_argument("--" + field, required=True)
-    for field in ("form", "level", "revision"):
+    for field in ("form", "level", "revision", "project", "hypothesis"):
         find.add_argument("--" + field)
     show = commands.add_parser("show")
     show.add_argument("database", type=Path)

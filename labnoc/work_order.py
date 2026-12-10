@@ -21,6 +21,7 @@ def order_fields(identifier, issued, draft, snapshot):
     plan = snapshot["work_plan"]
     approval = plan["approval"]
     criteria = draft["criteria"]
+    original = [(label + " при поиске", value) for label, value in design.research_fields(draft.get("research", {}))]
     return [("Задание", identifier), ("Выпущено (UTC)", issued), ("Черновик", draft["id"]),
                     ("Поиск", draft["search_id"]), ("Редакция ряда", draft["revision"]),
                     ("Дизайн", snapshot["id"]), ("Описание", snapshot["description"]),
@@ -29,7 +30,7 @@ def order_fields(identifier, issued, draft, snapshot):
                     ("Среда", criteria["environment"]), ("Показатель", criteria["indicator"]),
                     ("Форма", criteria.get("form")), ("Уровень", criteria.get("level")),
                     ("Метод", plan["method"]), ("Единица", plan["unit"]),
-                    ("Заполнение", "Внесите значение и при необходимости комментарий в строку соответствующей повторности.")] + design.research_fields(snapshot)
+                    ("Заполнение", "Внесите значение и при необходимости комментарий в строку соответствующей повторности.")] + design.research_fields(snapshot) + original
 
 
 def planned_rows(identifier, plan):
