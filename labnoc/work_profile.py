@@ -1,4 +1,4 @@
-﻿"""Встроенный JSON-LD локального профиля планируемого опыта."""
+"""Встроенный JSON-LD локального профиля планируемого опыта."""
 import json
 from pathlib import Path
 
@@ -40,6 +40,22 @@ def write(book, data):
     for row, chunk in enumerate(chunks(data), 2):
         cell = sheet.cell(row, 1, chunk)
         cell.data_type = "s"
+
+
+def read(book):
+    """Прочитать встроенный JSON-LD в стороннем или локальном XLSX версии 1."""
+    if SHEET not in book.sheetnames or book[SHEET]["A1"].value != FORMAT:
+        raise ValueError("ODSES!A1: неизвестный или отсутствующий профиль")
+    sheet = book[SHEET]
+    parts = []
+    for (cell,) in sheet.iter_rows(min_row=2, max_col=1):
+        if cell.data_type != "s" or not isinstance(cell.value, str):
+            raise ValueError(f"ODSES!{cell.coordinate}: требуется текст JSON-LD")
+        parts.append(cell.value)
+    data = json.loads("".join(parts))
+    if not isinstance(data, dict) or data.get("lab:profile") != FORMAT:
+        raise ValueError("ODSES!A2: неизвестный профиль JSON-LD")
+    return data
 
 
 def verify(book, data):
