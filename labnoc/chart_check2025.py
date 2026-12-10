@@ -9,7 +9,7 @@ from statistics import mean
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter, range_boundaries
 
 from .inventory import WORD, write_json
@@ -111,9 +111,49 @@ def compare(book_path, report):
     return dict(sources=sources, chart_workbooks=chart_workbooks, records=records)
 
 
+def export_review(data, output):
+    with closing(Workbook()) as book:
+        sheet = book.active
+        sheet.title = "Расхождения"
+        sheet.append(("Рисунок", "Блок подписи", "Показатель", "Ряд", "Вариант", "Лист архива",
+                      "Ячейки архива", "Расчёт по архиву", "Значение диаграммы", "Разность",
+                      "Книга по ссылке Word", "Ячейка по ссылке Word"))
+        for row in data["records"]:
+            if row["equal"]:
+                continue
+            linked = data["chart_workbooks"][row["part"]]
+            sheet.append((row["figure"], row["caption_block"], row["indicator"], row["series"],
+                          row["variant"], row["sheet"], ", ".join(row["cells"]), row["calculated"],
+                          float(row["chart_raw"]), row["difference"], linked["name"] if linked else None,
+                          row["chart_workbook_cell"]))
+        sheet.freeze_panes = "C2"
+        sheet.auto_filter.ref = sheet.dimensions
+        for col, width in enumerate((13, 16, 29, 29, 20, 16, 21, 21, 23, 16, 26, 29), 1):
+            sheet.column_dimensions[get_column_letter(col)].width = width
+        for cells in sheet.iter_rows(min_row=2, min_col=8, max_col=10):
+            for cell in cells:
+                cell.number_format = "0.########"
+        passport = book.create_sheet("Паспорт")
+        passport.append(("Файл", "SHA-256"))
+        for name, digest in data["sources"].items():
+            passport.append((name, digest))
+        passport.append(("Всего точек", len(data["records"])))
+        passport.append(("Расхождений", sum(not row["equal"] for row in data["records"])))
+        passport.append(("Разность", "Расчёт по архиву минус значение, сохранённое в диаграмме DOCX."))
+        passport.append(("Адрес расчётной ячейки", "Взят из формулы ряда диаграммы. Для сверки формулы ячейки нужна внешняя книга."))
+        passport.column_dimensions["A"].width = 55
+        passport.column_dimensions["B"].width = 98
+        output.parent.mkdir(parents=True, exist_ok=True)
+        book.save(output)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("workbook", "report", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--review-xlsx", type=Path, help="Ведомость расхождений для методиста")
     args = parser.parse_args()
-    write_json(args.output, compare(args.workbook, args.report))
+    data = compare(args.workbook, args.report)
+    write_json(args.output, data)
+    if args.review_xlsx:
+        export_review(data, args.review_xlsx)
