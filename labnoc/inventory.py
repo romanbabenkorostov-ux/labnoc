@@ -25,9 +25,46 @@ def inspect_book(path):
         return {"sheets": sheets}
 
 
+OUTLINE_PATH = "./" + WORD + "pPr/" + WORD + "outlineLvl"
+
+
+def outline_value(element):
+    node = element.find(OUTLINE_PATH)
+    return node.get(WORD + "val") if node is not None else None
+
+
+def paragraph_styles(archive):
+    if "word/styles.xml" not in archive.namelist():
+        return {}, None
+    root = ET.fromstring(archive.read("word/styles.xml"))
+    styles = {}
+    default = None
+    for style in root.findall(WORD + "style"):
+        if style.get(WORD + "type") != "paragraph":
+            continue
+        key = style.get(WORD + "styleId")
+        parent = style.find(WORD + "basedOn")
+        styles[key] = (outline_value(style), parent.get(WORD + "val") if parent is not None else None)
+        if style.get(WORD + "default") in ("1", "true", "on"):
+            default = key
+    return styles, default
+
+
+def outline_level(block, code, styles):
+    value = outline_value(block)
+    seen = set()
+    while value is None and code in styles and code not in seen:
+        seen.add(code)
+        value, code = styles[code]
+    if value in ("0", "1", "2", "3", "4", "5", "6", "7", "8"):
+        return int(value) + 1
+    return None
+
+
 def inspect_report(path):
     with ZipFile(path) as archive:
         root = ET.fromstring(archive.read("word/document.xml"))
+        styles, default = paragraph_styles(archive)
     body = root.find(WORD + "body")
     headers = []
     for pos, block in enumerate(body, 1):
@@ -36,8 +73,9 @@ def inspect_report(path):
         text = "".join(t.text or "" for t in block.iter(WORD + "t")).strip()
         style = block.find("./" + WORD + "pPr/" + WORD + "pStyle")
         code = style.get(WORD + "val", "") if style is not None else ""
-        if text and (NUMBERED.match(text) or code.lower().startswith(("heading", "заголовок"))):
-            headers.append(dict(body_block=pos, style=code, title=text))
+        level = outline_level(block, code or default, styles)
+        if text and (level or NUMBERED.match(text) or code.lower().startswith(("heading", "заголовок"))):
+            headers.append(dict(body_block=pos, style=code, title=text, outline_level=level))
     return dict(tables=len(list(body.iter(WORD + "tbl"))), candidate_headings=headers)
 
 
