@@ -70,3 +70,11 @@ python -m labnoc.thresholds33 (Get-ChildItem 'опыты/данные 3*.xlsx').
 python -m labnoc.threshold_card (Get-ChildItem 'опыты/данные 3*.xlsx').FullName local/cards/thresholds-3.3.html
 python -m checks.verify_threshold_card
 ~~~
+
+### Иллюстрация к сверке Cu 70 нм
+
+Автономная карточка объединяет десять пар значений для двух форм Cu, адреса ячеек и оригинальный рисунок 1.5.10. Блок 453 содержит JPEG, следующий блок — подпись. SHA-256 указаны для отчёта, книги и изображения. В таблице приведены значения из текста и книги; определение расчётной редакции остаётся открытым.
+
+~~~powershell
+python -m labnoc.cu70_card (Get-ChildItem 'опыты/*1.5*.xlsx').FullName (Get-ChildItem 'опыты/*226-312.docx').FullName local/cards/cu70.html
+~~~
