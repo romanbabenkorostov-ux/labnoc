@@ -131,7 +131,7 @@ def export(book_path, directory, sites_path=None, *, database=None, large_design
             ]
             if slug in designs:
                 parts.append(render_design(designs[slug]))
-            parts.append(render_sites(sites.get(slug, [])))
+            parts.append(render_sites(sites.get(slug, []), slug, title, digest))
             sections = []
             for start, last_primary, last_total in blocks:
                 column = get_column_letter(start)

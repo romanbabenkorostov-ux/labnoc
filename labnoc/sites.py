@@ -1,7 +1,11 @@
 ﻿"""Места наблюдения для карточек опытов 2025 года."""
+import base64
 import json
 from html import escape
+from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import ZIP_DEFLATED, ZipFile
 
 
 def load_sites(path: Path | None, workbook_sha256: str):
@@ -29,7 +33,31 @@ def load_sites(path: Path | None, workbook_sha256: str):
     return sites
 
 
-def render_sites(places):
+def site_map_link(places, slug, title, workbook_sha256):
+    root = ET.Element("kml", xmlns="http://www.opengis.net/kml/2.2")
+    document = ET.SubElement(root, "Document")
+    ET.SubElement(document, "name").text = f"{title} — ЛабНОЦ 2025"
+    for place in places:
+        mark = ET.SubElement(document, "Placemark")
+        ET.SubElement(mark, "name").text = f"{place['name']} ({place['status']})"
+        ET.SubElement(mark, "description").text = escape(place["role"]) + ". " + escape(place["source"])
+        fields = ET.SubElement(mark, "ExtendedData")
+        values = {key: place[key] for key in ("name", "role", "status", "source")}
+        values.update(experiment=f"labnoc-2025-{slug}", workbook_sha256=workbook_sha256)
+        for key, value in values.items():
+            ET.SubElement(ET.SubElement(fields, "Data", name=key), "value").text = value
+        point = ET.SubElement(mark, "Point")
+        ET.SubElement(point, "coordinates").text = f"{place['lon']},{place['lat']}"
+    with BytesIO() as stream:
+        with ZipFile(stream, "w", ZIP_DEFLATED) as archive:
+            archive.writestr("doc.kml", ET.tostring(root, encoding="utf-8", xml_declaration=True))
+        payload = base64.b64encode(stream.getvalue()).decode("ascii")
+    return (f'<p><a download="2025-{slug}-sites.kmz" '
+            f'href="data:application/vnd.google-earth.kmz;base64,{payload}">'
+            'Скачать точки опыта для карты (KMZ)</a></p>')
+
+
+def render_sites(places, slug, title, workbook_sha256):
     heading = "<h2>Место наблюдения</h2>"
     if not places:
         return heading + "<p>Координаты для этой карточки не представлены.</p>"
@@ -41,4 +69,4 @@ def render_sites(places):
                      f"WGS 84 ({lat}, {lon}), {escape(place['status'])}. "
                      f"Источник — {escape(place['source'])}. "
                      f'<a href="{url}">Открыть точку на карте</a></li>')
-    return heading + "<ul>" + "".join(items) + "</ul>"
+    return heading + "<ul>" + "".join(items) + "</ul>" + site_map_link(places, slug, title, workbook_sha256)
