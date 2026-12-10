@@ -22,3 +22,5 @@ python -m labnoc.inventory опыты local/inventory.json
 [Ситуация опыта и место наблюдения](docs/experiment-sites.md).
 
 [Регистрация дизайна и назначений по документам](docs/design.md).
+
+[Поиск архивных наблюдений ИПБС](docs/search.md).

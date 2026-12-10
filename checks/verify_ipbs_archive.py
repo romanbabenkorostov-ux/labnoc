@@ -10,7 +10,7 @@ from openpyxl import load_workbook
 from jsonschema import validate
 from labnoc.inventory import WORD,write_json
 from labnoc.provenance import register,export_revision
-from labnoc import ratios, ipbs_card
+from labnoc import ratios, ipbs_card, search
 from checks.verify_ipbs_card import CardTable
 
 
@@ -43,8 +43,18 @@ def verify_ratio_history(db, first, second, report, changed_book, changed_report
                 nodes[0].text = "1,7"
                 content = ET.tostring(tree, encoding="utf-8")
             updated.writestr(entry, content)
+    query = dict(substance=" cu ", environment="Чернозём  обыкновенный", indicator="ипбс",
+                 form="оксид", level="3 фона")
+    original_search = search.search(db, **query, revision=first)
+    assert [r["value"] for r in original_search["observations"]] == [85]
+    empty = search.search(db, **dict(query, environment="Бурая лесная почва"))
+    assert not empty["observations"] and search.read(db, empty["id"]) == empty
     third = register(db, changed_book, corrected, "Проверка", "Сверка исправленного коэффициента", second)
     assert ratios.register(db, third, corrected) == 9
+    latest = search.search(db, **query)
+    assert latest["revision"] == third and [r["value"] for r in latest["observations"]] == [84]
+    assert search.read(db, original_search["id"]) == original_search
+    assert len(latest["observations"][0]["locations"]) == 2
     new = ratios.export(db, third)["coefficients"][0]
     assert (new["micro_value"], new["nano_value"], new["calculated"], new["reported"]) == (84, 73, 27/16, 1.7)
     assert ratios.export(db, first) == baseline
