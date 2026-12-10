@@ -6,6 +6,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .inventory import write_json
 from .provenance import archive_writer, database
 
 ROLES = ("постановщик", "руководитель дизайна", "исполнитель", "нормоконтроль")
@@ -115,6 +116,23 @@ def read(db_path, revision):
         engine.dispose()
 
 
+def export_files(snapshot):
+    context = json.loads(Path(__file__).with_name("odses-context.jsonld").read_text(
+        encoding="utf-8"))["@context"]
+    context.update(prov="http://www.w3.org/ns/prov#", dct="http://purl.org/dc/terms/",
+                   dcat="http://www.w3.org/ns/dcat#")
+    document = {"@context": context, "id": "urn:sha256:" + snapshot["id"], "type": "prov:Plan",
+                "dct:subject": snapshot["experiment"], "dct:description": snapshot["description"],
+                "sources": []}
+    if snapshot["previous"]:
+        document["prov:wasRevisionOf"] = {"id": "urn:sha256:" + snapshot["previous"]}
+    for item in snapshot.get("files", []):
+        document["sources"].append({"type": ["SourceFile", "dcat:Distribution"],
+                                    "filename": item["file"], "sha256": item["sha256"],
+                                    "dcat:byteSize": item["bytes"], "dct:description": item["description"]})
+    return document
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -127,9 +145,15 @@ def main():
     show = sub.add_parser("show")
     show.add_argument("database", type=Path)
     show.add_argument("revision")
+    export = sub.add_parser("export-files")
+    export.add_argument("database", type=Path)
+    export.add_argument("revision")
+    export.add_argument("output", type=Path)
     args = parser.parse_args()
     if args.action == "register":
         print(register(args.database, args.form, args.author, args.reason, args.previous))
+    elif args.action == "export-files":
+        write_json(args.output, export_files(read(args.database, args.revision)))
     else:
         print(json.dumps(read(args.database, args.revision), ensure_ascii=False, indent=2))
 
