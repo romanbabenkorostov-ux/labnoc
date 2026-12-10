@@ -11,7 +11,7 @@ from uuid import uuid4
 from openpyxl import load_workbook
 from sqlalchemy import text
 
-from . import assignment, design
+from . import assignment, design, work_profile
 from .provenance import archive_writer, database
 from .work_order import RESULT_HEADERS, order_fields, planned_rows
 
@@ -78,6 +78,10 @@ def receive(path, source, previous=None):
                 if cell.value != wanted or cell.data_type in ("f", "e"):
                     raise ValueError(f"Задание!{cell.coordinate}: содержимое отличается от выданного задания")
         keys = {key: (name, repeat) for key, name, repeat in planned_rows(identifier, snapshot["work_plan"])}
+        if order["profile_version"] or work_profile.SHEET in book.sheetnames:
+            profile = work_profile.document(identifier, draft, snapshot,
+                                            ((key, name, repeat) for key, (name, repeat) in keys.items()))
+            work_profile.verify(book, profile)
         rows = validated_rows(book["Результаты"], keys)
         head = conn.exec_driver_sql("SELECT id,ordinal FROM order_return WHERE order_id=? ORDER BY ordinal DESC LIMIT 1",
                                     (identifier,)).first()
