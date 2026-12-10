@@ -2,12 +2,17 @@
 import argparse
 import base64
 import hashlib
+import os
 from contextlib import closing
 from html import escape
+from io import BytesIO
+from tempfile import NamedTemporaryFile
+from urllib.parse import quote
 from pathlib import Path
 from xml.etree import ElementTree as ET
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
+from PIL import Image
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 
@@ -50,7 +55,40 @@ def export_comparison(data, caption, block, member, digest):
         return workbook_link(book, "Сверка ИПБС Cu 70 нм.xlsx")
 
 
-def render(workbook, report):
+def write_figure_kmz(directory, jpeg, caption, metadata):
+    directory.mkdir(parents=True, exist_ok=True)
+    with Image.open(BytesIO(jpeg)) as image, BytesIO() as stream:
+        image.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+        image.convert("RGB").save(stream, format="JPEG", quality=85, optimize=True)
+        preview = stream.getvalue()
+    member = "images/figure-1.5.10.jpg"
+    root = ET.Element("kml", xmlns="http://www.opengis.net/kml/2.2")
+    document = ET.SubElement(root, "Document")
+    ET.SubElement(document, "name").text = "Иллюстрация к сверке Cu 70 нм"
+    mark = ET.SubElement(document, "Placemark")
+    ET.SubElement(mark, "name").text = caption
+    ET.SubElement(mark, "description").text = f'<img src="{member}" alt="{escape(caption)}">'
+    fields = ET.SubElement(mark, "ExtendedData")
+    for key, value in {**metadata, "preview_sha256": hashlib.sha256(preview).hexdigest()}.items():
+        ET.SubElement(ET.SubElement(fields, "Data", name=key), "value").text = str(value)
+    with BytesIO() as buffer:
+        with ZipFile(buffer, "w") as archive:
+            for name, payload in (("doc.kml", ET.tostring(root, encoding="utf-8")),
+                                  (member, preview)):
+                archive.writestr(ZipInfo(name), payload)
+        package = buffer.getvalue()
+    target = directory / f"cu70-{hashlib.sha256(package).hexdigest()}.kmz"
+    with NamedTemporaryFile(dir=directory, delete=False) as stream:
+        temp = Path(stream.name)
+    try:
+        temp.write_bytes(package)
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+    return target
+
+
+def render(workbook, report, *, media_dir=None, html_dir=None):
     data = scan(workbook, report)
     with ZipFile(report) as archive:
         body = ET.fromstring(archive.read("word/document.xml")).find(WORD + "body")
@@ -78,6 +116,14 @@ def render(workbook, report):
     caption_text = text(body[block - 1])
     digest = hashlib.sha256(jpeg).hexdigest()
     download = export_comparison(data, caption_text, block, member, digest)
+    attachment = ""
+    if media_dir is not None:
+        package = write_figure_kmz(media_dir, jpeg, caption_text, {
+            "source_file": report.name, "source_sha256": data["sources"][report.name],
+            "source_member": member, "image_sha256": digest,
+            "image_block": block - 1, "caption_block": block})
+        relative = Path(os.path.relpath(package, html_dir)).as_posix()
+        attachment = f'<p><a download href="{quote(relative)}">Скачать иллюстрацию с паспортом (KMZ)</a></p>'
     caption = escape(caption_text)
     image_data = base64.b64encode(jpeg).decode("ascii")
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8"><title>Сверка ИПБС для Cu 70 нм</title>
@@ -89,7 +135,7 @@ code{{overflow-wrap:anywhere}}</style><h1>Сверка ИПБС для Cu 70 н�
 <table><thead><tr><th>Вещество</th><th>Концентрация</th><th>Ячейка</th><th>Книга, % от контроля</th>
 <th>Текст, снижение, %</th><th>По тексту, % от контроля</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
 {download}
-<figure><img alt="{caption}" src="data:image/jpeg;base64,{image_data}"><figcaption>{caption}</figcaption></figure>
+<figure><img alt="{caption}" src="data:image/jpeg;base64,{image_data}"><figcaption>{caption}</figcaption></figure>{attachment}
 <p>Для установления расчётной редакции требуется журнал опыта. Значения в таблице получены из книги и текста отчёта.</p>
 <h2>Источники</h2><ul>{sources}<li>Иллюстрация в DOCX, блок {block-1}, подпись в блоке {block}.
 {escape(member)} — SHA-256 <code>{digest}</code></li></ul></html>"""
@@ -99,8 +145,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("workbook", "report", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--media-dir", type=Path, help="Каталог рядом с SQLite для выпуска KMZ")
     args = parser.parse_args()
-    page = render(args.workbook, args.report)
+    page = render(args.workbook, args.report, media_dir=args.media_dir, html_dir=args.output.parent)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(page, encoding="utf-8")
 
