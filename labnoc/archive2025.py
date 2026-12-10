@@ -77,6 +77,13 @@ def render_design(design):
              f"<p>{escape(design['description'])}</p>",
              f"<p>Идентификатор версии <code>{escape(design['id'])}</code></p>",
              f"<p>Основание дизайна — {render_evidence(design['evidence'])}</p>"]
+    if design.get("files"):
+        parts.append("<h3>Файлы опыта</h3><ul>")
+        for attachment in design["files"]:
+            parts.append(f"<li>{escape(attachment['description'])} — "
+                         f"<code>{escape(attachment['file'])}</code>, {attachment['bytes']} байт, "
+                         f"SHA-256 <code>{escape(attachment['sha256'])}</code></li>")
+        parts.append("</ul>")
     roles = set()
     if design["assignments"]:
         parts.append("<h3>Назначения</h3><table><tr><th>Роль</th><th>Специалист</th>"

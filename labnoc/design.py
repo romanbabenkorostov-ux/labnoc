@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -48,6 +49,23 @@ def register(db_path, form, author, reason, previous=None):
     snapshot = {"experiment": experiment, "description": required(data, "description"),
                 "evidence": evidence(data["evidence"], form.parent), "assignments": roles,
                 "previous": previous, "author": author.strip(), "reason": reason.strip()}
+    if "files" in data:
+        if not isinstance(data["files"], list):
+            raise ValueError("Укажите массив files")
+        attachments = []
+        seen_paths = set()
+        for item in data["files"]:
+            relative = Path(required(item, "file"))
+            if relative.anchor or relative in seen_paths:
+                raise ValueError("Укажите уникальный относительный путь к файлу опыта")
+            seen_paths.add(relative)
+            with (form.parent / relative).open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                size = os.fstat(stream.fileno()).st_size
+            attachments.append(dict(file=relative.as_posix(), description=required(item, "description"),
+                                    sha256=digest, bytes=size))
+        if attachments:
+            snapshot["files"] = attachments
     if "work_plan" in data:
         plan = data["work_plan"]
         variants = plan.get("variants")
