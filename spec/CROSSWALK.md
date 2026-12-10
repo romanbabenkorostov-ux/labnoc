@@ -78,3 +78,4 @@ python -m checks.verify_threshold_card
 ~~~powershell
 python -m labnoc.cu70_card (Get-ChildItem 'опыты/*1.5*.xlsx').FullName (Get-ChildItem 'опыты/*226-312.docx').FullName local/cards/cu70.html
 ~~~
+Из карточки можно скачать XLSX. Лист «Сверка» сохраняет числовые значения исходных ячеек до округления для показа в HTML, адреса и пересчёт по тексту. В листе «Паспорт» указаны файлы, три SHA-256, подпись и блоки рисунка.
