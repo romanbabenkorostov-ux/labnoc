@@ -1,4 +1,4 @@
-﻿"""Регистрация и чтение версий дизайна опыта."""
+"""Регистрация и чтение версий дизайна опыта."""
 import argparse
 import hashlib
 import json
@@ -48,6 +48,27 @@ def register(db_path, form, author, reason, previous=None):
     snapshot = {"experiment": experiment, "description": required(data, "description"),
                 "evidence": evidence(data["evidence"], form.parent), "assignments": roles,
                 "previous": previous, "author": author.strip(), "reason": reason.strip()}
+    if "work_plan" in data:
+        plan = data["work_plan"]
+        variants = plan.get("variants")
+        if not isinstance(variants, list) or not variants:
+            raise ValueError("Укажите варианты задания")
+        rows = []
+        names = set()
+        total = 0
+        for variant in variants:
+            name = required(variant, "name")
+            repeats = variant.get("repeats")
+            if name.casefold() in names or type(repeats) is not int or repeats < 1:
+                raise ValueError("Проверьте название варианта и число повторностей")
+            total += repeats
+            if total > 1048575:
+                raise ValueError("Строки задания превышают вместимость листа Excel")
+            names.add(name.casefold())
+            rows.append(dict(name=name, repeats=repeats))
+        snapshot["work_plan"] = dict(draft=required(plan, "draft"), method=required(plan, "method"),
+                                     unit=required(plan, "unit"), variants=rows,
+                                     approval=evidence(plan["approval"], form.parent))
     body = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     identifier = hashlib.sha256(body.encode()).hexdigest()
     with archive_writer(db_path) as conn:
