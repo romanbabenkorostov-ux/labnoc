@@ -1,4 +1,4 @@
-﻿from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +7,7 @@ import unittest
 from openpyxl import load_workbook
 
 from checks.verify_work_order import example
+from labnoc import assignment, search
 from labnoc.order_return import read_receipt, receive
 
 
@@ -15,7 +16,11 @@ class WorkbookReturn(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             out = root / "filled.xlsx"
-            db, _, design, _ = example(root, out)
+            db, draft_id, design, order = example(root, out)
+            draft = assignment.read(db, draft_id)
+            criteria = draft["criteria"]
+            initial = search.read(db, draft["search_id"])
+            self.assertEqual(initial["observations"], [])
             with self.assertRaisesRegex(ValueError, "Результаты!D2"):
                 receive(db, out)
             with closing(load_workbook(out)) as book:
@@ -31,6 +36,21 @@ class WorkbookReturn(unittest.TestCase):
                 self.assertEqual(first["design"], design)
                 self.assertEqual([r["value"] for r in first["results"]], [0, -1.5, "ниже предела", None, 4])
                 self.assertEqual(first["results"][3]["cell"], "Результаты!D5")
+                saved = search.search(db, **criteria)
+                found = saved["observations"]
+                self.assertEqual([r["value"] for r in found], [0, -1.5, "ниже предела", 4])
+                self.assertEqual([(r["variant"], r["repeat"]) for r in found],
+                                 [("Контроль", 1), ("Контроль", 2), ("Вариант А", 1), ("Вариант А", 3)])
+                self.assertEqual([r["locations"][0]["cell"] for r in found], ["D2", "D3", "D4", "D6"])
+                self.assertEqual({r["order"] for r in found}, {order})
+                self.assertEqual({r["design"] for r in found}, {design})
+                self.assertEqual({r["receipt"] for r in found}, {ids[0]})
+                self.assertEqual({r["locations"][0]["file"] for r in found}, {saved["sources"][0]["id"]})
+                self.assertEqual(saved["sources"][0]["sha256"], first["digest"])
+                self.assertEqual(saved["missing"][0]["comment"], "Проба отсутствует")
+                self.assertEqual(saved["missing"][0]["locations"][0]["cell"], "D5")
+                other = search.search(db, **criteria, level="другой уровень")
+                self.assertEqual((other["observations"], other["missing"]), ([], []))
                 bad = root / "bad.xlsx"
                 for tab, cell, replacement in (("Задание", "B12", "другая среда"),
                                               ("Результаты", "A6", sheet["A2"].value),
@@ -51,6 +71,11 @@ class WorkbookReturn(unittest.TestCase):
                 self.assertEqual(second["previous"], ids[0])
                 self.assertEqual(second["results"][-1]["value"], 5)
                 self.assertEqual(read_receipt(db, ids[0]), first)
+                after = search.search(db, **criteria)
+                self.assertEqual([r["value"] for r in after["observations"]], [0, -1.5, "ниже предела", 5])
+                self.assertEqual({r["receipt"] for r in after["observations"]}, {second["id"]})
+                self.assertEqual(search.read(db, saved["id"]), saved)
+                self.assertEqual(search.read(db, initial["id"]), initial)
 
 
 if __name__ == "__main__":

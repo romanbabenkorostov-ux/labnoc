@@ -1,4 +1,4 @@
-﻿"""Поиск по зарегистрированному ряду ИПБС с сохранением результата."""
+"""Поиск по архивному ряду ИПБС и принятым книгам лаборатории."""
 import argparse
 import json
 from datetime import datetime, timezone
@@ -6,10 +6,46 @@ from pathlib import Path
 from uuid import uuid4
 
 from .provenance import SERIES, archive_writer, database, export_revision
+from .work_order import planned_rows
 
 
 def normalize(value):
     return " ".join(value.casefold().replace("ё", "е").split())
+
+
+def add_returns(conn, expected, sources, matches, missing):
+    receipts = conn.exec_driver_sql("""
+        SELECT r.id,r.digest,r.filename,r.ordinal,r.order_id,w.design,d.snapshot,q.criteria
+        FROM order_return r JOIN work_order w ON w.id=r.order_id
+        JOIN design_revision d ON d.id=w.design JOIN assignment_draft a ON a.id=w.draft
+        JOIN observation_search q ON q.id=a.search_id
+        WHERE NOT EXISTS (SELECT 1 FROM order_return newer
+                          WHERE newer.order_id=r.order_id AND newer.ordinal>r.ordinal)
+        ORDER BY r.order_id""").mappings()
+    for receipt in receipts:
+        criteria = json.loads(receipt["criteria"])
+        if any(normalize(criteria.get(key, "")) != value for key, value in expected.items()):
+            continue
+        plan = json.loads(receipt["snapshot"])["work_plan"]
+        variants = {key: (name, repeat) for key, name, repeat in planned_rows(receipt["order_id"], plan)}
+        file_id = "urn:sha256:" + receipt["digest"]
+        sources.append(dict(id=file_id, type="SourceFile", filename=receipt["filename"], sha256=receipt["digest"]))
+        rows = conn.exec_driver_sql("SELECT * FROM returned_row WHERE receipt=? ORDER BY row_number",
+                                    (receipt["id"],)).mappings()
+        for row in rows:
+            key = row["row_key"]
+            variant, repeat = variants[key]
+            value = json.loads(row["value_json"])
+            record = dict(criteria, value=value, comment=row["comment"], variant=variant, repeat=repeat,
+                          row_key=key, method=plan["method"], unit=plan["unit"], order=receipt["order_id"],
+                          design=receipt["design"], receipt=receipt["id"], return_ordinal=receipt["ordinal"],
+                          aggregation="Строка повторности", origin="work_order_return",
+                          locations=[dict(type="Locator", file=file_id, sheet="Результаты",
+                                          cell=f"D{row['row_number']}")])
+            if value is None:
+                missing.append(record)
+            else:
+                matches.append(record)
 
 
 def search(path, substance, environment, indicator, *, form=None, level=None, revision=None):
@@ -20,6 +56,7 @@ def search(path, substance, environment, indicator, *, form=None, level=None, re
     if any(not isinstance(value, str) or not value.strip() for value in criteria.values()):
         raise ValueError("Укажите непустое значение каждого условия")
     expected = {key: normalize(value) for key, value in criteria.items()}
+    include_returns = revision is None
     with archive_writer(path) as conn:
         if revision is None:
             revision = conn.exec_driver_sql("SELECT id FROM revision WHERE series=? ORDER BY ordinal DESC LIMIT 1",
@@ -34,11 +71,16 @@ def search(path, substance, environment, indicator, *, form=None, level=None, re
             sources = document["sources"]
             matches = [obs for obs in document["observations"]
                        if all(normalize(obs[key]) == value for key, value in expected.items())]
+        missing = []
+        if include_returns:
+            add_returns(conn, expected, sources, matches, missing)
+        snapshot = dict(sources=sources, observations=matches, missing=missing,
+                        scope="archive_and_returns" if include_returns else "archive_revision")
         result = dict(id=str(uuid4()), recorded=datetime.now(timezone.utc).isoformat(), series=SERIES,
-                      revision=revision, criteria=criteria, sources=sources, observations=matches)
+                      revision=revision, criteria=criteria, **snapshot)
         conn.exec_driver_sql("INSERT INTO observation_search VALUES (?,?,?,?,?)",
                              (result["id"], result["recorded"], revision, json.dumps(criteria, ensure_ascii=False),
-                              json.dumps({"sources": sources, "observations": matches}, ensure_ascii=False)))
+                              json.dumps(snapshot, ensure_ascii=False)))
     return result
 
 
