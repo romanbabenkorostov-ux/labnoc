@@ -14,6 +14,30 @@ from . import assignment, design
 from .provenance import archive_writer
 
 
+RESULT_HEADERS = ("Ключ строки", "Вариант", "Повторность", "Значение", "Комментарий")
+
+
+def order_fields(identifier, issued, draft, snapshot):
+    plan = snapshot["work_plan"]
+    approval = plan["approval"]
+    criteria = draft["criteria"]
+    return [("Задание", identifier), ("Выпущено (UTC)", issued), ("Черновик", draft["id"]),
+                    ("Поиск", draft["search_id"]), ("Редакция ряда", draft["revision"]),
+                    ("Дизайн", snapshot["id"]), ("Описание", snapshot["description"]),
+                    ("Согласование", approval["file"]), ("Запись", approval["locator"]),
+                    ("SHA-256 согласования", approval["sha256"]), ("Вещество", criteria["substance"]),
+                    ("Среда", criteria["environment"]), ("Показатель", criteria["indicator"]),
+                    ("Форма", criteria.get("form")), ("Уровень", criteria.get("level")),
+                    ("Метод", plan["method"]), ("Единица", plan["unit"]),
+                    ("Заполнение", "Внесите значение и при необходимости комментарий в строку соответствующей повторности.")]
+
+
+def planned_rows(identifier, plan):
+    for index, variant in enumerate(plan["variants"], 1):
+        for repeat in range(1, variant["repeats"] + 1):
+            yield str(uuid5(UUID(identifier), f"{index}/{repeat}")), variant["name"], repeat
+
+
 def issue(path, draft_id, revision, output):
     if output.suffix.lower() != ".xlsx":
         raise ValueError("Укажите выходной файл .xlsx")
@@ -32,20 +56,10 @@ def issue(path, draft_id, revision, output):
         else:
             identifier, issued = str(uuid4()), datetime.now(timezone.utc).isoformat()
             conn.exec_driver_sql("INSERT INTO work_order VALUES (?,?,?,?)", (identifier, draft_id, revision, issued))
-    criteria = draft["criteria"]
     with closing(Workbook()) as book:
         info = book.active
         info.title = "Задание"
-        approval = plan["approval"]
-        metadata = [("Задание", identifier), ("Выпущено (UTC)", issued), ("Черновик", draft_id),
-                    ("Поиск", draft["search_id"]), ("Редакция ряда", draft["revision"]),
-                    ("Дизайн", revision), ("Описание", snapshot["description"]),
-                    ("Согласование", approval["file"]), ("Запись", approval["locator"]),
-                    ("SHA-256 согласования", approval["sha256"]), ("Вещество", criteria["substance"]),
-                    ("Среда", criteria["environment"]), ("Показатель", criteria["indicator"]),
-                    ("Форма", criteria.get("form")), ("Уровень", criteria.get("level")),
-                    ("Метод", plan["method"]), ("Единица", plan["unit"]),
-                    ("Заполнение", "Внесите значение и при необходимости комментарий в строку соответствующей повторности.")]
+        metadata = order_fields(identifier, issued, draft, snapshot)
         for label, value in metadata:
             info.append([label, value])
             if isinstance(value, str):
@@ -53,19 +67,15 @@ def issue(path, draft_id, revision, output):
         info.column_dimensions["A"].width = 28
         info.column_dimensions["B"].width = 90
         sheet = book.create_sheet("Результаты")
-        sheet.append(["Ключ строки", "Вариант", "Повторность", "Значение", "Комментарий"])
+        sheet.append(RESULT_HEADERS)
         for cell in sheet[1]:
             cell.font = Font(bold=True)
         for col, width in enumerate((40, 35, 18, 19, 50), 1):
             sheet.column_dimensions[get_column_letter(col)].width = width
         sheet.freeze_panes = "D2"
-        row_number = 1
-        for index, variant in enumerate(plan["variants"], 1):
-            for repeat in range(1, variant["repeats"] + 1):
-                key = str(uuid5(UUID(identifier), f"{index}/{repeat}"))
-                sheet.append([key, variant["name"], repeat, None, None])
-                row_number += 1
-                sheet.cell(row_number, 2).data_type = "s"
+        for row_number, (key, name, repeat) in enumerate(planned_rows(identifier, plan), 2):
+            sheet.append([key, name, repeat, None, None])
+            sheet.cell(row_number, 2).data_type = "s"
         sheet.auto_filter.ref = sheet.dimensions
         stream = BytesIO()
         book.save(stream)

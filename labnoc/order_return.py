@@ -1,0 +1,127 @@
+"""Приём заполненного Excel-задания по ключам выданных строк."""
+import argparse
+import hashlib
+import json
+from contextlib import closing
+from datetime import datetime, timezone
+from io import BytesIO
+from pathlib import Path
+from uuid import uuid4
+
+from openpyxl import load_workbook
+from sqlalchemy import text
+
+from . import assignment, design
+from .provenance import archive_writer, database
+from .work_order import RESULT_HEADERS, order_fields, planned_rows
+
+
+def validated_rows(sheet, expected):
+    for column, header in enumerate(RESULT_HEADERS, 1):
+        cell = sheet.cell(1, column)
+        if cell.value != header:
+            raise ValueError(f"Результаты!{cell.coordinate}: изменён заголовок")
+    found = set()
+    rows = []
+    for n, cells in enumerate(sheet.iter_rows(min_row=2, max_col=5), 2):
+        key, variant, repeat, value, note = (c.value for c in cells)
+        if all(v is None for v in (key, variant, repeat, value, note)):
+            continue
+        if key not in expected or key in found:
+            raise ValueError(f"Результаты!A{n}: неизвестный или повторный ключ строки")
+        name, number = expected[key]
+        if variant != name or cells[1].data_type != "s":
+            raise ValueError(f"Результаты!B{n}: вариант отличается от задания")
+        if type(repeat) is not int or repeat != number:
+            raise ValueError(f"Результаты!C{n}: проверьте номер повторности")
+        if note is not None and (cells[4].data_type != "s" or not isinstance(note, str)):
+            raise ValueError(f"Результаты!E{n}: комментарий должен быть текстом")
+        if value is None:
+            if not (note or "").strip():
+                raise ValueError(f"Результаты!D{n}: внесите результат или укажите причину пропуска в E{n}")
+        elif cells[3].data_type not in ("n", "s") or type(value) not in (int, float, str) or (
+                isinstance(value, str) and not value.strip()):
+            raise ValueError(f"Результаты!D{n}: требуется число или текстовое значение")
+        found.add(key)
+        rows.append(dict(key=key, n=n, value=json.dumps(value, ensure_ascii=False, allow_nan=False), note=note))
+    if found != expected.keys():
+        missing = next(iter(expected.keys() - found))
+        name, number = expected[missing]
+        raise ValueError(f"Результаты!A:A: отсутствует строка {name}, повторность {number}, ключ {missing}")
+    return rows
+
+
+def receive(path, source, previous=None):
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    contents = source.read_bytes()
+    digest = hashlib.sha256(contents).hexdigest()
+    with closing(load_workbook(BytesIO(contents))) as book, archive_writer(path) as conn:
+        for name in ("Задание", "Результаты"):
+            if name not in book.sheetnames:
+                raise ValueError(f"Отсутствует лист «{name}»")
+        meta = book["Задание"]
+        order = conn.exec_driver_sql("SELECT * FROM work_order WHERE id=?", (meta["B1"].value,)).mappings().first()
+        if not order:
+            raise ValueError("Задание!B1: неизвестный идентификатор задания")
+        identifier = order["id"]
+        existing = conn.exec_driver_sql("SELECT id FROM order_return WHERE order_id=? AND digest=?",
+                                        (identifier, digest)).scalar_one_or_none()
+        if existing:
+            return existing
+        draft = assignment.read(path, order["draft"])
+        snapshot = design.read(path, order["design"])
+        fields = order_fields(identifier, order["issued"], draft, snapshot)
+        for n, (label, expected) in enumerate(fields, 1):
+            for col, wanted in (("A", label), ("B", expected)):
+                cell = meta[f"{col}{n}"]
+                if cell.value != wanted or cell.data_type in ("f", "e"):
+                    raise ValueError(f"Задание!{cell.coordinate}: содержимое отличается от выданного задания")
+        keys = {key: (name, repeat) for key, name, repeat in planned_rows(identifier, snapshot["work_plan"])}
+        rows = validated_rows(book["Результаты"], keys)
+        head = conn.exec_driver_sql("SELECT id,ordinal FROM order_return WHERE order_id=? ORDER BY ordinal DESC LIMIT 1",
+                                    (identifier,)).first()
+        if previous != (head.id if head else None):
+            raise ValueError("Для исправления укажите текущий возврат в --previous")
+        receipt = str(uuid4())
+        conn.exec_driver_sql("INSERT INTO order_return VALUES (?,?,?,?,?,?,?)",
+                             (receipt, identifier, head.ordinal+1 if head else 1, previous,
+                              datetime.now(timezone.utc).isoformat(), source.name, digest))
+        conn.execute(text("INSERT INTO returned_row VALUES (:receipt,:key,:n,:value,:note)"),
+                     [dict(row, receipt=receipt) for row in rows])
+    return receipt
+
+
+def read_receipt(path, receipt):
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    engine = database(path)
+    try:
+        with engine.connect() as conn:
+            header = conn.exec_driver_sql(
+                "SELECT r.*, w.design, w.draft FROM order_return r JOIN work_order w ON w.id=r.order_id "
+                "WHERE r.id=?", (receipt,)).mappings().one()
+            rows = conn.exec_driver_sql("SELECT * FROM returned_row WHERE receipt=? ORDER BY row_number",
+                                        (receipt,)).mappings()
+            return dict(header, results=[dict(key=r["row_key"], cell=f"Результаты!D{r['row_number']}",
+                                              value=json.loads(r["value_json"]), comment=r["comment"]) for r in rows])
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    for action in ("receive", "show"):
+        cmd = commands.add_parser(action)
+        cmd.add_argument("database", type=Path)
+        if action == "receive":
+            cmd.add_argument("workbook", type=Path)
+            cmd.add_argument("--previous")
+        else:
+            cmd.add_argument("receipt")
+    args = parser.parse_args()
+    if args.action == "receive":
+        print(receive(args.database, args.workbook, args.previous))
+    else:
+        print(json.dumps(read_receipt(args.database, args.receipt), ensure_ascii=False, indent=2))
