@@ -1,4 +1,4 @@
-﻿"""Адресный реестр интервалов снижения ИПБС в архивной книге 3.3."""
+"""Адресный реестр интервалов снижения ИПБС в архивной книге 3.3."""
 import argparse
 import hashlib
 import re
@@ -34,7 +34,10 @@ def limits(value):
 
 
 def audit(path):
-    source = path.read_bytes()
+    return audit_bytes(path.read_bytes(), path.name)
+
+
+def audit_bytes(source, filename):
     records, discontinuities, comparisons = [], [], []
     shared = {}
     with closing(load_workbook(BytesIO(source), data_only=True)) as book:
@@ -88,7 +91,7 @@ def audit(path):
                                                 equal=(low, high) == (other["lower"], other["upper"])))
                     else:
                         shared[key] = entry
-    return dict(file=path.name, sha256=hashlib.sha256(source).hexdigest(),
+    return dict(file=filename, sha256=hashlib.sha256(source).hexdigest(),
                 records=records, discontinuities=discontinuities, comparisons=comparisons)
 
 

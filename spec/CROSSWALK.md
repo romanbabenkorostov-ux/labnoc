@@ -61,3 +61,12 @@ python -m labnoc.coverage15 (Get-ChildItem 'опыты/данные 1*.xlsx').Fu
 ~~~powershell
 python -m labnoc.thresholds33 (Get-ChildItem 'опыты/данные 3*.xlsx').FullName local/thresholds-3.3.json
 ~~~
+
+### Автономная карточка книги 3.3
+
+В local/cards/thresholds-3.3.html четыре раздела с исходными обозначениями интервалов и адресами ячеек. Ссылки «Сверка» указывают на другую запись для тех же условий или на соседний диапазон с несовпадающей границей. В скачиваемой книге XLSX на листе «Сверка» приведены SHA-256 исходника, итог сопоставления и адреса обеих сторон. На четырёх исходных листах проверяемые ячейки выделены и снабжены примечаниями. Расхождение NiO остаётся открытым до получения расчёта автора.
+
+~~~powershell
+python -m labnoc.threshold_card (Get-ChildItem 'опыты/данные 3*.xlsx').FullName local/cards/thresholds-3.3.html
+python -m checks.verify_threshold_card
+~~~
