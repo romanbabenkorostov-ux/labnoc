@@ -13,7 +13,7 @@ def normalize(value):
     return " ".join(value.casefold().replace("ё", "е").split())
 
 
-def add_returns(conn, expected, sources, matches, missing):
+def add_returns(conn, expected, sources, matches, missing, conclusions):
     receipts = conn.exec_driver_sql("""
         SELECT r.id,r.digest,r.filename,r.ordinal,r.order_id,w.design,d.snapshot,q.criteria
         FROM order_return r JOIN work_order w ON w.id=r.order_id
@@ -26,6 +26,11 @@ def add_returns(conn, expected, sources, matches, missing):
         criteria = json.loads(receipt["criteria"])
         if any(normalize(criteria.get(key, "")) != value for key, value in expected.items()):
             continue
+        conclusion = conn.exec_driver_sql(
+            "SELECT * FROM conclusion WHERE receipt=? ORDER BY ordinal DESC LIMIT 1",
+            (receipt["id"],)).mappings().first()
+        if conclusion:
+            conclusions.append(dict(conclusion, design=receipt["design"], order=receipt["order_id"]))
         plan = json.loads(receipt["snapshot"])["work_plan"]
         variants = {key: (name, repeat) for key, name, repeat in planned_rows(receipt["order_id"], plan)}
         file_id = "urn:sha256:" + receipt["digest"]
@@ -79,10 +84,13 @@ def search(path, substance, environment, indicator, *, form=None, level=None, re
             matches = [obs for obs in document["observations"]
                        if all(normalize(obs[key]) == value for key, value in expected.items())]
         missing = []
+        conclusions = []
         if include_returns:
-            add_returns(conn, expected, sources, matches, missing)
+            add_returns(conn, expected, sources, matches, missing, conclusions)
         snapshot = dict(sources=sources, observations=matches, missing=missing,
                         scope="archive_and_returns" if include_returns else "archive_revision")
+        if conclusions:
+            snapshot["conclusions"] = conclusions
         if research:
             snapshot["research"] = research
         result = dict(id=str(uuid4()), recorded=datetime.now(timezone.utc).isoformat(), series=SERIES,
