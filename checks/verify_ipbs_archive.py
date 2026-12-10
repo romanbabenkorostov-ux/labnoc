@@ -10,6 +10,45 @@ from openpyxl import load_workbook
 from jsonschema import validate
 from labnoc.inventory import WORD,write_json
 from labnoc.provenance import register,export_revision
+from labnoc import ratios
+
+
+def verify_ratio_history(db, first, second, report, changed_book, changed_report, directory):
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        counts = list(pool.map(lambda _: ratios.register(db, first, report), range(2)))
+    assert counts == [9, 9]
+    baseline = ratios.export(db, first)
+    assert baseline["coefficients"][0]["calculated"] == 1.8
+    for document in (report, changed_report):
+        try:
+            ratios.register(db, second, document)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Ожидался отказ при другом хеше или расхождении коэффициента")
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM reduction_ratio WHERE revision=?", (second,)).fetchone() == (0,)
+    corrected = directory / "corrected-ratio.docx"
+    with ZipFile(changed_report) as original, ZipFile(corrected, "w") as updated:
+        for entry in original.infolist():
+            content = original.read(entry)
+            if entry.filename == "word/document.xml":
+                tree = ET.fromstring(content)
+                cell = tree.find(WORD+"body")[428].findall(WORD+"tr")[1].findall(WORD+"tc")[1]
+                nodes = list(cell.iter(WORD+"t"))
+                assert "".join(n.text or "" for n in nodes).strip() == "1,8"
+                for node in nodes:
+                    node.text = ""
+                nodes[0].text = "1,7"
+                content = ET.tostring(tree, encoding="utf-8")
+            updated.writestr(entry, content)
+    third = register(db, changed_book, corrected, "Проверка", "Сверка исправленного коэффициента", second)
+    assert ratios.register(db, third, corrected) == 9
+    new = ratios.export(db, third)["coefficients"][0]
+    assert (new["micro_value"], new["nano_value"], new["calculated"], new["reported"]) == (84, 73, 27/16, 1.7)
+    assert ratios.export(db, first) == baseline
+
+
 def verify(args, tmp_root):
     p=Path(args.sources);w=next(p.glob('данные 1*.xlsx'));d=next(p.glob('*226-312.docx'));root=Path(args.profile)
     schema=json.loads((root/'provenance.schema.json').read_text(encoding='utf8'))
@@ -59,6 +98,7 @@ def verify(args, tmp_root):
        try:conn.execute(query);raise AssertionError()
        except sqlite3.IntegrityError:pass
       assert conn.execute('select count(*) from revision').fetchone()==(2,)
+     verify_ratio_history(db,a,b,d,w2,d2,t)
     print('OK: 18 значений, 36 адресов, две одновременные загрузки, исправление, защита ранее зарегистрированных значений, JSON Schema и RDF',rev)
 
 if __name__ == "__main__":

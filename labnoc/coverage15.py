@@ -15,6 +15,36 @@ from .inventory import WORD, write_json
 from .report_index import text
 
 
+def reduction_ratios(body, original):
+    captions = [i for i, element in enumerate(body) if element.tag == WORD + "p"
+                and re.match(r"^Таблица\s+1\.5\.2(?:\s|$)", text(element))]
+    if len(captions) != 1:
+        raise ValueError("Требуется одна подпись таблицы 1.5.2")
+    pos = captions[0] + 1
+    while pos < len(body) and body[pos].tag == WORD + "p" and not text(body[pos]):
+        pos += 1
+    if pos >= len(body) or body[pos].tag != WORD + "tbl":
+        raise ValueError("Проверьте адрес таблицы коэффициентов")
+    table = [[text(c) for c in r.findall(WORD + "tc")] for r in body[pos].findall(WORD + "tr")]
+    if table[0][-3:] != ["3 фона", "10 фонов", "30 фонов"]:
+        raise ValueError("Изменились заголовки таблицы коэффициентов")
+    ratios = []
+    micros = {(p["metal"], p["level"]): p for p in original if p["form"] == "оксид"}
+    for nano in (p for p in original if p["form"] == "нанооксид"):
+        micro = micros[nano["metal"], nano["level"]]
+        row, = [i for i, cells in enumerate(table) if cells[0] == nano["metal"] + "O"]
+        col = table[0].index(nano["level"])
+        if micro["excel"] == 100:
+            raise ValueError("Снижение для микрочастиц равно нулю")
+        ratio = (100 - nano["excel"]) / (100 - micro["excel"])
+        published = float(table[row][col].replace(",", "."))
+        ratios.append(dict(metal=nano["metal"], level=nano["level"],
+            sheet=micro["sheet"], micro_cell=micro["cell"], nano_cell=nano["cell"], calculated=ratio,
+            report_block=pos+1, report_row=row+1, report_column=col+1, reported=published,
+            equal_rounded=round(ratio, 1) == published))
+    return ratios
+
+
 def scan(workbook, report):
     original = compare(workbook, report)
     confirmed = [p for p in original if p["form"] == "нанооксид"]
@@ -32,23 +62,7 @@ def scan(workbook, report):
             sources[path.name] = hashlib.file_digest(stream, "sha256").hexdigest()
     results = {"sources": sources, "report_aliases": [], "workbook_pairs": [],
                "catalase_summary": [], "cu70_comparison": []}
-    if not text(body[427]).startswith("Таблица 1.5.2") or body[428].tag != WORD + "tbl":
-        raise ValueError("Проверьте адрес таблицы коэффициентов")
-    table = [[text(c) for c in r.findall(WORD + "tc")] for r in body[428].findall(WORD + "tr")]
-    if table[0][-3:] != ["3 фона", "10 фонов", "30 фонов"]:
-        raise ValueError("Изменились заголовки таблицы коэффициентов")
-    results["reduction_ratios"] = []
-    micros = {(p["metal"], p["level"]): p for p in original if p["form"] == "оксид"}
-    for nano in confirmed:
-        micro = micros[nano["metal"], nano["level"]]
-        row, = [i for i, cells in enumerate(table) if cells[0] == nano["metal"] + "O"]
-        col = table[0].index(nano["level"])
-        ratio = (100 - nano["excel"]) / (100 - micro["excel"])
-        published = float(table[row][col].replace(",", "."))
-        results["reduction_ratios"].append(dict(metal=nano["metal"], level=nano["level"],
-            sheet=micro["sheet"], micro_cell=micro["cell"], nano_cell=nano["cell"], calculated=ratio,
-            report_block=429, report_row=row+1, report_column=col+1, reported=published,
-            equal_rounded=round(ratio, 1) == published))
+    results["reduction_ratios"] = reduction_ratios(body, original)
     with closing(load_workbook(workbook, data_only=True)) as book:
         mixed = book["наночастицы мет.формы и оксидов"]
         soils = book["ИПБС нано 3 типа почвы"]
