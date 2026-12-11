@@ -11,7 +11,7 @@ from uuid import UUID
 from openpyxl import Workbook, load_workbook
 
 
-def write_observation(document, binding, template, output):
+def write_observation(document, binding, template, output, *, demo=False):
     receipt = document["prov:wasDerivedFrom"]
     if binding["receipt"] != receipt["id"]:
         raise ValueError("Привязка относится к другой квитанции")
@@ -26,8 +26,9 @@ def write_observation(document, binding, template, output):
         raise ValueError("Показатель, единица или метод отличаются от согласованной привязки")
     if type(row["value"]) not in (int, float) or not math.isfinite(row["value"]):
         raise ValueError("Требуется числовой результат")
-    if binding["origin"] not in ("observed", "transcribed", "demo"):
-        raise ValueError("Укажите подтверждённое происхождение значения")
+    allowed_origins = ("demo",) if demo else ("observed", "transcribed")
+    if binding.get("origin") not in allowed_origins:
+        raise ValueError("Допустимое происхождение для выбранного режима: " + ", ".join(allowed_origins))
     top, bottom = binding["depth_cm"]
     if (type(binding["plot_no"]) is not int or binding["plot_no"] < 1
             or not all(type(v) in (float, int) and math.isfinite(v) for v in (top, bottom))
@@ -66,6 +67,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("document", "binding", "template", "output"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--demo", action="store_true", help="Учебная ведомость для изолированной базы CCA")
     args = parser.parse_args()
     print(write_observation(json.loads(args.document.read_bytes()), json.loads(args.binding.read_bytes()),
-                            args.template, args.output))
+                            args.template, args.output, demo=args.demo))

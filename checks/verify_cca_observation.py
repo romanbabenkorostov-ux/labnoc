@@ -15,6 +15,9 @@ from labnoc.provenance import archive_writer
 
 def run(cca):
     sys.path.insert(0, str(cca.resolve()))
+    from core import biochar_seed, db as project_db
+    from core.twin import bundle
+    from core.weather import db as weather_db
     from core.soil_lab import db, template
     with TemporaryDirectory() as tmp, closing(db.connect(":memory:")) as receiver:
         root = Path(tmp)
@@ -54,12 +57,25 @@ def run(cca):
         out = root / "transfer.xlsx"
         for key, wrong in (("unit", "%"), ("receipt", "другая квитанция"), ("project_code", "другой проект")):
             try:
-                write_observation(doc, dict(binding, **{key: wrong}), base, out)
+                write_observation(doc, dict(binding, **{key: wrong}), base, out, demo=True)
             except ValueError:
                 assert not out.exists()
             else:
                 raise AssertionError(f"Принята неверная привязка {key}")
-        reg = write_observation(doc, binding, base, out)
+        for origin in ("demo", "imputed", "unknown", ""):
+            try:
+                write_observation(doc, dict(binding, origin=origin), base, out)
+            except ValueError as exc:
+                assert "происхождение" in str(exc) and not out.exists()
+            else:
+                raise AssertionError(f"В рабочую ведомость передано {origin!r}")
+        for origin in ("observed", "transcribed"):
+            target = root / (origin + ".xlsx")
+            write_observation(doc, dict(binding, origin=origin), base, target)
+            with closing(load_workbook(target, read_only=True)) as wb:
+                _, keys, values = list(wb["Почва — анализы"].values)
+                assert dict(zip(keys, values))["data_origin"] == origin
+        reg = write_observation(doc, binding, base, out, demo=True)
         statement = """SELECT m.value_num,m.raw_unit,m.method_code,m.analyte_code,m.data_origin,
             s.depth_top_cm,s.depth_bottom_cm FROM measurement m JOIN lab_sample s USING(lab_sample_id)
             WHERE s.reg_no=?"""
@@ -69,6 +85,23 @@ def run(cca):
             template.import_file(receiver, out)
             values = [tuple(r) for r in receiver.execute(statement, (reg,))]
             assert values == [(17.25, "мг/кг", "gost_26205_91", "available_p2o5_mg_kg", "unknown", 0, 20)], values
+        with closing(project_db.connect(":memory:")) as project, closing(weather_db.connect(":memory:")) as weather:
+            project_db.migrate(project)
+            biochar_seed.seed(project)
+            weather_db.migrate(weather)
+            manifest = bundle.export(project, binding["project_code"], root / "export",
+                                     lab_conn=receiver, weather_conn=weather)
+            directory = Path(manifest["dir"])
+            shadow = json.loads((directory / "shadow.json").read_bytes())
+            lab_rows = [r for r in shadow["observations"] if r["kind"] == "lab"]
+            assert len(lab_rows) == 1, len(lab_rows)
+            record, = lab_rows
+            assert record["value"] == 17.25 and record["data_origin"] == "unknown", record
+            claims = [json.loads(line) for line in (directory / "claims.jsonl").read_text(
+                encoding="utf-8").splitlines()]
+            claim, = [c for c in claims if c.get("observation") == record["iri"]]
+            assert claim["data_origin"] == "unknown" and claim["value"] == 17.25
+            print("Учебное значение в shadow.json и claims.jsonl: 17,25, data_origin=unknown.")
         print("Принята одна модельная строка. Два приёма дали одно измерение; demo в measurement записано как unknown.")
 
 
