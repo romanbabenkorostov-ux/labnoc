@@ -2,10 +2,12 @@
 import argparse
 import hashlib
 import json
+import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from openpyxl import load_workbook
@@ -113,13 +115,27 @@ def read_receipt(path, receipt):
         engine.dispose()
 
 
+def preview(path, source, previous=None):
+    """Проверить приём на согласованном снимке, включая возможную миграцию старой базы."""
+    with TemporaryDirectory() as tmp:
+        snapshot = Path(tmp) / "preview.sqlite"
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as original:
+            with closing(sqlite3.connect(snapshot)) as copy:
+                original.backup(copy)
+        identifier = receive(snapshot, source, previous)
+        receipt = read_receipt(snapshot, identifier)
+        missing = sum(row["value"] is None for row in receipt["results"])
+        return dict(order=receipt["order_id"], design=receipt["design"], sha256=receipt["digest"],
+                    rows=len(receipt["results"]), missing=missing, ordinal=receipt["ordinal"])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("receive", "show"):
+    for action in ("receive", "preview", "show"):
         cmd = commands.add_parser(action)
         cmd.add_argument("database", type=Path)
-        if action == "receive":
+        if action in ("receive", "preview"):
             cmd.add_argument("workbook", type=Path)
             cmd.add_argument("--previous")
         else:
@@ -127,5 +143,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.action == "receive":
         print(receive(args.database, args.workbook, args.previous))
+    elif args.action == "preview":
+        print(json.dumps(preview(args.database, args.workbook, args.previous), ensure_ascii=False, indent=2))
     else:
         print(json.dumps(read_receipt(args.database, args.receipt), ensure_ascii=False, indent=2))

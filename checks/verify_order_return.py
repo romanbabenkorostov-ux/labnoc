@@ -8,7 +8,7 @@ from openpyxl import load_workbook
 
 from checks.verify_work_order import example
 from labnoc import assignment, search
-from labnoc.order_return import read_receipt, receive
+from labnoc.order_return import preview, read_receipt, receive
 
 
 class WorkbookReturn(unittest.TestCase):
@@ -34,6 +34,30 @@ class WorkbookReturn(unittest.TestCase):
                                    for r in result["observations"]],
                                   [(row[1], row[2], pos, f"D{pos}")
                                    for pos, row in enumerate(reversed(plan), 2)])
+
+    def test_preview_keeps_archive_unchanged(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "filled.xlsx"
+            db, _, design, order = example(root, out)
+            before = db.read_bytes()
+            with self.assertRaisesRegex(ValueError, "Результаты!D2"):
+                preview(db, out)
+            self.assertEqual(db.read_bytes(), before)
+            with closing(load_workbook(out)) as book:
+                for n in range(2, 6):
+                    book["Результаты"].cell(n, 4).value = n - 2
+                book["Результаты"]["E6"] = "Нет пробы"
+                book.save(out)
+            result = preview(db, out)
+            self.assertEqual((result["order"], result["design"], result["rows"], result["missing"]),
+                             (order, design, 5, 1))
+            self.assertEqual(db.read_bytes(), before)
+            receipt = read_receipt(db, receive(db, out))
+            self.assertEqual(receipt["digest"], result["sha256"])
+            accepted = db.read_bytes()
+            self.assertEqual(preview(db, out), result)
+            self.assertEqual(db.read_bytes(), accepted)
 
     def test_receive_and_correct(self):
         with TemporaryDirectory() as tmp:
