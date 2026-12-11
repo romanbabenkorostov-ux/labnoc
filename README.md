@@ -25,3 +25,4 @@ python -m labnoc.inventory опыты local/inventory.json
 
 [Поиск архивных наблюдений ИПБС](docs/search.md).
 [Пробная оконная версия для почвоведа, подготовка базы и сценарии испытаний](docs/pilot.md).
+[Научный отчёт о разработке и воспроизводимых результатах](docs/scientific-report.md).
