@@ -1,0 +1,79 @@
+﻿"""Найти первичный XLSX по IRI лабораторного наблюдения в проверенном комплекте CCA."""
+import argparse
+import hashlib
+import json
+import re
+import sqlite3
+from contextlib import closing
+from io import BytesIO
+from pathlib import Path
+from uuid import UUID
+
+from openpyxl import load_workbook
+
+from .cca_shadow import check_directory
+from .order_return import read_receipt
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def trace(directory, iri, soil, archive, workbook=None):
+    errors = check_directory(directory)
+    if errors:
+        raise ValueError("; ".join(errors))
+    manifest = json.loads((directory / "manifest.json").read_bytes())
+    source = manifest.get("sources", {}).get("soil_lab")
+    if not source or digest(soil) != source.get("sha256"):
+        raise ValueError("Требуется архивный снимок soil_lab с SHA-256 из манифеста")
+    shadow = json.loads((directory / "shadow.json").read_bytes())
+    rows = [r for r in shadow["observations"] if r["iri"] == iri and r["kind"] == "lab"]
+    if len(rows) != 1:
+        raise ValueError("Требуется IRI одного лабораторного наблюдения")
+    row = rows[0]
+    # Имена полей фиксированы по SELECT экспортёра core/twin/build.py версии 1.4.0.
+    fields = {"campaign_code": "campaign_code", "sampled_on": "date", "plot_no": "plot_no",
+              "analyte_code": "property", "variant_code": "variant_code", "point_code": "point_code",
+              "depth_top_cm": "depth_top_cm", "depth_bottom_cm": "depth_bottom_cm", "unit": "unit",
+              "method_code": "method_code", "fraction_code": "fraction_code", "qualifier": "qualifier",
+              "status": "status", "value_num": "value", "doc_no": "source"}
+    conditions = " AND ".join(f"v.{key} IS ?" for key in fields)
+    params = [shadow["project"]["code"], *(row[key] for key in fields.values())]
+    with closing(sqlite3.connect(soil.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        candidates = db.execute("SELECT s.reg_no FROM v_measurement_long v JOIN measurement m "
+                                "USING(measurement_id) JOIN lab_sample s USING(lab_sample_id) "
+                                "WHERE v.project_code=? AND " + conditions, params).fetchall()
+    if len(candidates) != 1:
+        raise ValueError(f"В снимке CCA найдено совпадающих измерений: {len(candidates)}")
+    match = re.fullmatch(r"LN-([0-9a-f-]{36})-([0-9a-f-]{36})", candidates[0][0] or "")
+    if not match:
+        raise ValueError("У пробы нет лабораторного ключа LN")
+    key, receipt_id = (str(UUID(s)) for s in match.groups())
+    receipt = read_receipt(archive, receipt_id)
+    results = [r for r in receipt["results"] if r["key"] == key]
+    if len(results) != 1 or results[0]["value"] != row["value"]:
+        raise ValueError("Строка или значение квитанции отличается от измерения")
+    if workbook is not None:
+        content = workbook.read_bytes()
+        if hashlib.sha256(content).hexdigest() != receipt["digest"]:
+            raise ValueError("SHA-256 представленной книги отличается от квитанции")
+        sheet, address = results[0]["cell"].rsplit("!", 1)
+        with closing(load_workbook(BytesIO(content), read_only=True, data_only=True)) as book:
+            cell = book[sheet][address]
+            if cell.value != row["value"] or book[sheet].cell(cell.row, 1).value != key:
+                raise ValueError("Значение или ключ строки XLSX отличается от квитанции")
+    return dict(observation=iri, receipt=receipt_id, row=key, filename=receipt["filename"],
+                sha256=receipt["digest"], cell=results[0]["cell"], value=row["value"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("iri")
+    parser.add_argument("soil", type=Path)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--workbook", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(trace(**vars(args)), ensure_ascii=False, indent=2))

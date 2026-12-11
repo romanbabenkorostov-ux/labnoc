@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from openpyxl import load_workbook
 
 from labnoc import assignment, conclusion, design, search, work_order
+from labnoc.cca_trace import trace
 from labnoc.cca_observation import write_observation
 from labnoc.order_return import receive
 from labnoc.provenance import archive_writer
@@ -19,7 +20,7 @@ def run(cca):
     from core.twin import bundle
     from core.weather import db as weather_db
     from core.soil_lab import db, template
-    with TemporaryDirectory() as tmp, closing(db.connect(":memory:")) as receiver:
+    with TemporaryDirectory() as tmp, closing(db.connect(str(Path(tmp) / "soil.sqlite"))) as receiver:
         root = Path(tmp)
         local = root / "lab.sqlite"
         with archive_writer(local):
@@ -89,6 +90,7 @@ def run(cca):
             project_db.migrate(project)
             biochar_seed.seed(project)
             weather_db.migrate(weather)
+            receiver.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
             manifest = bundle.export(project, binding["project_code"], root / "export",
                                      lab_conn=receiver, weather_conn=weather)
             directory = Path(manifest["dir"])
@@ -101,6 +103,23 @@ def run(cca):
                 encoding="utf-8").splitlines()]
             claim, = [c for c in claims if c.get("observation") == record["iri"]]
             assert claim["data_origin"] == "unknown" and claim["value"] == 17.25
+            locator = trace(directory, claim["observation"], root / "soil.sqlite", local, issued)
+            assert locator["cell"] == "Результаты!D2" and locator["value"] == 17.25
+            assert locator["sha256"] == evidence["sources"][0]["sha256"]
+            assert locator["receipt"] == receipt and locator["filename"] == issued.name
+            try:
+                trace(directory, record["iri"], root / "soil.sqlite", local, out)
+            except ValueError as exc:
+                assert "SHA-256" in str(exc)
+            else:
+                raise AssertionError("Принята посторонняя книга")
+            try:
+                trace(directory, record["iri"], local, local, issued)
+            except ValueError as exc:
+                assert "снимок soil_lab" in str(exc)
+            else:
+                raise AssertionError("Принята посторонняя база")
+            print("По IRI утверждения подтверждены квитанция, SHA-256 исходного XLSX и Результаты!D2.")
             print("Учебное значение в shadow.json и claims.jsonl: 17,25, data_origin=unknown.")
         print("Принята одна модельная строка. Два приёма дали одно измерение; demo в measurement записано как unknown.")
 
