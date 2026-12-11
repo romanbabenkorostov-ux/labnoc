@@ -33,6 +33,17 @@ def register(db_path, form, author, reason, previous=None):
     data = json.loads(form.read_text(encoding="utf-8-sig"))
     experiment = required(data, "experiment")
     people = {p["id"]: p["full_name"] for p in json.loads(REGISTRY.read_bytes())["people"]}
+    if db_path.is_file() and data.get("assignments"):
+        engine = database(db_path)
+        try:
+            with engine.connect() as conn:
+                if conn.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kek_person'").first():
+                    for uid, name in conn.exec_driver_sql("SELECT DISTINCT uuid,name FROM kek_person"):
+                        if uid in people and people[uid] != name:
+                            raise ValueError(f"Разные ФИО для UUID {uid} в справочниках исполнителей")
+                        people[uid] = name
+        finally:
+            engine.dispose()
     roles = []
     if not isinstance(data.get("assignments"), list):
         raise ValueError("Укажите массив assignments")
