@@ -17,7 +17,7 @@ def example(directory, output, *, hypothesis=None):
         pass
     query = search.search(db, "Учебное вещество", "Учебная среда", "Учебный показатель")
     draft = assignment.create(db, query["id"])
-    basis = directory / "учебное-согласование.txt"
+    basis = directory / "approval.txt"
     basis.write_text("Учебный пример. Контроль — 2 строки; вариант А — 3 строки.", encoding="utf-8")
     evidence = dict(file=basis.name, locator="строка 1")
     plan = dict(draft=draft, method="Учебный метод", unit="усл. ед.", approval=evidence,

@@ -23,24 +23,24 @@ def run(window, directory, restart):
         window.query.setText("Cu")
         assert window.table.rowCount() == 6
         window.table.selectRow(0)
-        card = root / "Карточка.html"
+        card = root / "report.html"
         with patch.object(QFileDialog, "getSaveFileName", return_value=(str(card), "")):
             window.publish()
         assert "data:application/vnd.openxmlformats" in card.read_text("utf8")
-        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(root / "Выборка.xlsx"), "")):
+        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(root / "selection.xlsx"), "")):
             window.save()
-        wb = load_workbook(root / "Выборка.xlsx", read_only=True)
+        wb = load_workbook(root / "selection.xlsx", read_only=True)
         try:
             assert len(list(wb.active.values)) == 7
         finally:
             wb.close()
-        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(root / "Возврат.xlsx"), "")):
+        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(root / "results.xlsx"), "")):
             window.receive()
         assert window.table.rowCount() == 5
         assert len(records(db, SECTIONS[1])[1]) == 128
-    with patch.object(QFileDialog, "getOpenFileName", return_value=(str(root / "Карта.kmz"), "")):
+    with patch.object(QFileDialog, "getOpenFileName", return_value=(str(root / "map.kmz"), "")):
         window.map_file()
     assert "Архив карты доступен" in window.status.text()
     window.settings.sync()
-    (root / ("перезапуск.json" if restart else "проверка.json")).write_text(
+    (root / ("restart.json" if restart else "check.json")).write_text(
         json.dumps({"database": str(db), "received_rows": 5, "kmz": True}, ensure_ascii=False), "utf8")

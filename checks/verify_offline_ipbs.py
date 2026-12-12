@@ -22,7 +22,7 @@ def verify(browser, database, revision, output):
     ipbs_card.export(database, revision, output)
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        page = root / "Карточка опыта.html"
+        page = root / "case-card.html"
         shutil.copyfile(output, page)
         # Отдельный профиль и недоступный прокси для внешних HTTP(S)-ресурсов.
         result = subprocess.run(

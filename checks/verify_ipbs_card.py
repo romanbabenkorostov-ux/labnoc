@@ -61,7 +61,7 @@ class PublishedCard(unittest.TestCase):
 
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            db = root / "архив.sqlite"
+            db = root / "archive.sqlite"
             rev = register(db, book, report, "Проверка", "Сверка таблицы 1.5.1")
             doc = export_revision(db, rev)
             archive_rows = {}
@@ -73,7 +73,7 @@ class PublishedCard(unittest.TestCase):
                     obs["value"], word["block"], word["row"], word["column"], word["component"])
             self.assertEqual(len(doc["observations"]), len(expected))
             self.assertEqual(archive_rows, expected)
-            card = root / "результат.html"
+            card = root / "result.html"
             ipbs_card.export(db, rev, card)
             table = CardTable()
             table.feed(card.read_text(encoding="utf-8"))
@@ -87,7 +87,7 @@ class PublishedCard(unittest.TestCase):
                 self.assertEqual(len(rows), len(expected))
                 self.assertEqual({(r[4], r[5]): (r[3], *r[6:]) for r in rows}, expected)
 
-            incomplete = root / "учебный-пропуск.xlsx"
+            incomplete = root / "missing-example.xlsx"
             with closing(load_workbook(book)) as wb:
                 wb["ИПБС оксид и нанооксид"]["C4"].value = None
                 wb.save(incomplete)

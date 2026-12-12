@@ -20,7 +20,7 @@ class ArchiveUpgrade(unittest.TestCase):
         upgrade = command.upgrade
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            book = root / "возврат.xlsx"
+            book = root / "returned.xlsx"
             # Создаём архив настоящими миграциями до предыдущей версии.
             with patch.object(command, "upgrade", side_effect=lambda config, target: upgrade(config, old)):
                 db, _, _, _ = example(root, book)

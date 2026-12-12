@@ -14,7 +14,7 @@ class CardDesign(unittest.TestCase):
     def test_selected_revision(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
-            book_path = root / "архив.xlsx"
+            book_path = root / "archive.xlsx"
             workbook = Workbook()
             sheet = workbook.active
             sheet.title = "Лист1"

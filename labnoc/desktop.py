@@ -110,14 +110,14 @@ class Desktop(QWidget):
         i = self.table.currentRow()
         if self.section.currentText() != SECTIONS[0] or i < 0:
             raise ValueError("Выберите строку в разделе ИПБС 2024")
-        name, _ = QFileDialog.getSaveFileName(self, "Карточка редакции", "ИПБС.html", "HTML (*.html)")
+        name, _ = QFileDialog.getSaveFileName(self, "Карточка редакции", "ipbs.html", "HTML (*.html)")
         if name:
             ipbs_card.export(self.path, self.visible[i][-1], Path(name))
             self.status.setText(name)
 
     def save(self):
         self.require_db()
-        name, _ = QFileDialog.getSaveFileName(self, "Сохранить выборку", "Выборка.xlsx", "Excel (*.xlsx)")
+        name, _ = QFileDialog.getSaveFileName(self, "Сохранить выборку", "selection.xlsx", "Excel (*.xlsx)")
         if name:
             if Path(name).suffix.lower() != ".xlsx":
                 raise ValueError("Выберите файл .xlsx")
@@ -138,7 +138,7 @@ def main():
     window = Desktop()
     if len(sys.argv) == 3 and sys.argv[1] in ("--verify-package", "--verify-restart"):
         from checks.desktop_smoke import run
-        window.settings = QSettings(str(Path(sys.argv[2]) / "настройки.ini"), QSettings.Format.IniFormat)
+        window.settings = QSettings(str(Path(sys.argv[2]) / "settings.ini"), QSettings.Format.IniFormat)
         window.show()
         app.processEvents()
         run(window, sys.argv[2], sys.argv[1] == "--verify-restart")
