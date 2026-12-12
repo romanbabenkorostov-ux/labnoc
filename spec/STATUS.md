@@ -102,3 +102,5 @@ python -m labnoc.archive2025 "опыты/ЛабНОЦ 2025 данные2026-10-2
 - [x] Этап 8. Испытана одна ведомость для двух делянок. Проверены предварительный и повторный приём, сохранение верхней границы в CCA и чтение исходной записи «<0,50» из D3.
 
 - [x] Шаг 1 из 7. Экспорт принятого возврата различает пять видов записи. Команда `python -m unittest -q checks.verify_order_return checks.verify_cca_shadow checks.verify_work_order` прошла шесть тестов. Сквозной прогон checks.verify_cca_observation на закреплённом CCA также прошёл. Продолжить с шага 2 по PLAN.md.
+
+- [x] Шаг 2 из 7. На временной заполненной SQLite проверен переход 0009_conclusions → 0010_pilot_sources через приём возврата, включая откат при отказе в середине записи и повторный приём. Команда `python -m unittest -q checks.verify_archive_upgrade checks.verify_order_return checks.verify_work_order` прошла шесть тестов. Следующий шаг — сверка ряда отчёта, шаг 3.
