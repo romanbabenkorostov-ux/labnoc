@@ -1,4 +1,4 @@
-﻿"""Сквозной обмен одной учебной повторностью между labnoc и штатным приёмником CCA."""
+﻿"""Сквозной обмен учебными результатами между labnoc и штатным приёмником CCA."""
 import json
 import sys
 from contextlib import closing
@@ -33,7 +33,7 @@ def run(cca):
         evidence = dict(file=basis.name, locator="строка 1")
         method = "ГОСТ 26205-91 (метод Мачигина)"
         plan = dict(draft=draft, method=method, unit="мг/кг", approval=evidence,
-                    variants=[dict(name="Контроль", repeats=1)])
+                    variants=[dict(name="Контроль", repeats=2)])
         form = root / "design.json"
         form.write_text(json.dumps(dict(experiment="pilot", hypothesis="Учебная гипотеза",
                         description="Проверка передачи", assignments=[], evidence=evidence, work_plan=plan)), encoding="utf-8")
@@ -42,11 +42,12 @@ def run(cca):
         work_order.issue(local, draft, rev, issued)
         with closing(load_workbook(issued)) as book:
             book["Результаты"]["D2"] = 17.25
+            book["Результаты"]["D3"] = "<0,50"
             book.save(issued)
         receipt = receive(local, issued)
         doc = conclusion.export(local, conclusion.register(local, receipt, "недостаточно данных", "Учебный ряд", "методист"))
         evidence = doc["prov:wasDerivedFrom"]
-        obs, = evidence["observations"]
+        obs, limited = sorted(evidence["observations"], key=lambda r: r["locations"][0]["cell"])
         binding = dict(receipt=evidence["id"], row=obs["result:plannedRow"]["id"], indicator=indicator,
                        unit="мг/кг", project_code="PRJ-BIOCHAR-2026", plot_no=1, depth_cm=[0, 20],
                        date="2026-08-15", origin="demo", analyte_code="available_p2o5_mg_kg",
@@ -76,16 +77,28 @@ def run(cca):
             with closing(load_workbook(target, read_only=True)) as wb:
                 _, keys, values = list(wb["Почва — анализы"].values)
                 assert dict(zip(keys, values))["data_origin"] == origin
-        reg = write_observation(doc, binding, base, out, demo=True)
+        second = dict(binding, row=limited["result:plannedRow"]["id"], plot_no=2)
+        for invalid in ([], [binding, binding], [binding, dict(second, project_code="other")]):
+            try:
+                write_observation(doc, invalid, base, out, demo=True)
+            except ValueError:
+                assert not out.exists()
+            else:
+                raise AssertionError("Принята неверная группа привязок")
+        reg, reg2 = write_observation(doc, [binding, second], base, out, demo=True)
         statement = """SELECT m.value_num,m.raw_unit,m.method_code,m.analyte_code,m.data_origin,
             s.depth_top_cm,s.depth_bottom_cm FROM measurement m JOIN lab_sample s USING(lab_sample_id)
             WHERE s.reg_no=?"""
         template.import_file(receiver, out, dry_run=True)
         assert not receiver.execute(statement, (reg,)).fetchall()
+        assert not receiver.execute(statement, (reg2,)).fetchall()
         for _ in range(2):
             template.import_file(receiver, out)
             values = [tuple(r) for r in receiver.execute(statement, (reg,))]
             assert values == [(17.25, "мг/кг", "gost_26205_91", "available_p2o5_mg_kg", "unknown", 0, 20)], values
+            assert [tuple(r) for r in receiver.execute(
+                "SELECT m.qualifier,m.value_num FROM measurement m JOIN lab_sample s USING(lab_sample_id) "
+                "WHERE s.reg_no=?", (reg2,))] == [("<", 0.5)]
         with closing(project_db.connect(":memory:")) as project, closing(weather_db.connect(":memory:")) as weather:
             project_db.migrate(project)
             biochar_seed.seed(project)
@@ -96,13 +109,19 @@ def run(cca):
             directory = Path(manifest["dir"])
             shadow = json.loads((directory / "shadow.json").read_bytes())
             lab_rows = [r for r in shadow["observations"] if r["kind"] == "lab"]
-            assert len(lab_rows) == 1, len(lab_rows)
-            record, = lab_rows
+            assert len(lab_rows) == 2, len(lab_rows)
+            record, censored = sorted(lab_rows, key=lambda row: row["plot_no"])
+            assert censored["qualifier"] == "<" and censored["value"] == 0.5
             assert record["value"] == 17.25 and record["data_origin"] == "unknown", record
             claims = [json.loads(line) for line in (directory / "claims.jsonl").read_text(
                 encoding="utf-8").splitlines()]
             claim, = [c for c in claims if c.get("observation") == record["iri"]]
             assert claim["data_origin"] == "unknown" and claim["value"] == 17.25
+            limit_claim, = [c for c in claims if c.get("observation") == censored["iri"]]
+            location = trace(directory, limit_claim["observation"], root / "soil.sqlite", local, issued)
+            assert location["cell"] == "Результаты!D3" and location["source_value"] == "<0,50"
+            assert (location["qualifier"], location["limit"], location["value"]) == ("<", 0.5, None)
+            assert "qualifier" not in limit_claim  # Формат закреплённого экспортёра.
             locator = trace(directory, claim["observation"], root / "soil.sqlite", local, issued)
             assert locator["cell"] == "Результаты!D2" and locator["value"] == 17.25
             assert locator["sha256"] == evidence["sources"][0]["sha256"]
@@ -121,7 +140,7 @@ def run(cca):
                 raise AssertionError("Принята посторонняя база")
             print("По IRI утверждения подтверждены квитанция, SHA-256 исходного XLSX и Результаты!D2.")
             print("Учебное значение в shadow.json и claims.jsonl: 17,25, data_origin=unknown.")
-        print("Принята одна модельная строка. Два приёма дали одно измерение; demo в measurement записано как unknown.")
+        print("Приняты две модельные строки. Два приёма дали два измерения. Происхождение demo в measurement записано как unknown.")
 
 
 if __name__ == "__main__":

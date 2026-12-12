@@ -11,6 +11,7 @@ from uuid import UUID
 
 from openpyxl import load_workbook
 
+from .cca_observation import measurement
 from .cca_shadow import check_directory
 from .order_return import read_receipt
 
@@ -53,7 +54,7 @@ def trace(directory, iri, soil, archive, workbook=None):
     key, receipt_id = (str(UUID(s)) for s in match.groups())
     receipt = read_receipt(archive, receipt_id)
     results = [r for r in receipt["results"] if r["key"] == key]
-    if len(results) != 1 or results[0]["value"] != row["value"]:
+    if len(results) != 1 or measurement(results[0]["value"]) != (row["qualifier"], row["value"]):
         raise ValueError("Строка или значение квитанции отличается от измерения")
     if workbook is not None:
         content = workbook.read_bytes()
@@ -62,10 +63,12 @@ def trace(directory, iri, soil, archive, workbook=None):
         sheet, address = results[0]["cell"].rsplit("!", 1)
         with closing(load_workbook(BytesIO(content), read_only=True, data_only=True)) as book:
             cell = book[sheet][address]
-            if cell.value != row["value"] or book[sheet].cell(cell.row, 1).value != key:
+            if cell.value != results[0]["value"] or book[sheet].cell(cell.row, 1).value != key:
                 raise ValueError("Значение или ключ строки XLSX отличается от квитанции")
     return dict(observation=iri, receipt=receipt_id, row=key, filename=receipt["filename"],
-                sha256=receipt["digest"], cell=results[0]["cell"], value=row["value"])
+                sha256=receipt["digest"], cell=results[0]["cell"], value=row["value"] if row["qualifier"] == "=" else None,
+                qualifier=row["qualifier"], limit=row["value"] if row["qualifier"] == "<" else None,
+                source_value=results[0]["value"])
 
 
 if __name__ == "__main__":
