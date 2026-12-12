@@ -38,7 +38,7 @@ def run(window, directory, restart):
             window.receive()
         assert window.table.rowCount() == 5
         assert len(records(db, SECTIONS[1])[1]) == 128
-    with patch.object(QFileDialog, "getOpenFileName", return_value=(str(root / "map.kmz"), "")):
+    with patch.object(QFileDialog, "getOpenFileName", return_value=(str(root / "demo.kmz"), "")):
         window.map_file()
     assert "Архив карты доступен" in window.status.text()
     window.settings.sync()

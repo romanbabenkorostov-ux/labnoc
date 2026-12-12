@@ -19,12 +19,12 @@ def prepare(output):
         wb.save(output / "results.xlsx")
     finally:
         wb.close()
-    with ZipFile(output / "map.kmz", "w") as archive:
+    with ZipFile(output / "demo.kmz", "w") as archive:
         archive.writestr("doc.kml", '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Учебная карта</name></Document></kml>'.encode())
     (output / "start.txt").write_text(
         "Скопируйте всю папку примера в свой рабочий каталог. Откройте demo.sqlite из этой копии. "
         "Найдите Cu, выберите строку и выпустите HTML. Примите results.xlsx. "
-        "В разделе «Принятые результаты» появятся пять учебных строк. map.kmz содержит учебный документ KML.\n",
+        "В разделе «Принятые результаты» появятся пять учебных строк. demo.kmz содержит учебный документ KML.\n",
         "utf-8-sig")
 
 if __name__ == "__main__":

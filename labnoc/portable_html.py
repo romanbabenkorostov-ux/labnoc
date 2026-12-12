@@ -240,6 +240,10 @@ def register_html(database, path):
                 elif member["lab:kind"] != "original" or member["sha256"] not in {s["sha256"] for s in doc["sources"]}:
                     raise ValueError("Неизвестный источник")
         save(raw,doc)
+        paired = db.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE name='pair_state'").first()
+    if paired:
+        from .workspace_pair import sync_embedded
+        sync_embedded(database)
     return doc["id"]
 
 
