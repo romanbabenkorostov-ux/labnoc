@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -7,7 +8,7 @@ import unittest
 from openpyxl import load_workbook
 
 from checks.verify_work_order import example
-from labnoc import assignment, search
+from labnoc import assignment, conclusion, search
 from labnoc.order_return import preview, read_receipt, receive
 
 
@@ -34,6 +35,36 @@ class WorkbookReturn(unittest.TestCase):
                                    for r in result["observations"]],
                                   [(row[1], row[2], pos, f"D{pos}")
                                    for pos, row in enumerate(reversed(plan), 2)])
+
+    def test_export_result_kinds(self):
+        from rdflib import Graph, Literal, Namespace
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "results.xlsx"
+            db, _, _, _ = example(root, out, hypothesis="Учебная гипотеза")
+            with closing(load_workbook(out)) as book:
+                sheet = book["Результаты"]
+                for n, value in enumerate((0, "не определялось", "<0,50", "<LOQ"), 2):
+                    sheet.cell(n, 4).value = value
+                sheet["E6"] = "Нет пробы"
+                book.save(out)
+            receipt = receive(db, out)
+            identifier = conclusion.register(db, receipt, "недостаточно данных", "Учебный ряд", "методист")
+            doc = conclusion.export(db, identifier)
+            evidence = doc["prov:wasDerivedFrom"]
+            rows = evidence["observations"] + evidence["result:missing"]
+            self.assertEqual([(r["locations"][0]["cell"], r.get("value"), r["result:kind"]) for r in rows],
+                             [("D2", 0, "numeric"), ("D3", "не определялось", "text"),
+                              ("D4", "<0,50", "upperBound"), ("D5", "<LOQ", "belowLOQ"),
+                              ("D6", None, "missing")])
+            self.assertEqual([r.get("result:qualifier") for r in rows], ["=", None, "<", "<", None])
+            graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+            terms = Namespace("urn:labnoc:result:v1:")
+            self.assertEqual({str(v) for v in graph.objects(None, terms.kind)}, {r["result:kind"] for r in rows})
+            node, = graph.subjects(terms.kind, Literal("upperBound"))
+            self.assertEqual(list(graph.objects(node, terms.limit)), list(graph.objects(None, terms.limit)))
+            self.assertEqual([v.toPython() for v in graph.objects(node, terms.limit)], [0.5])
 
     def test_preview_keeps_archive_unchanged(self):
         with TemporaryDirectory() as tmp:

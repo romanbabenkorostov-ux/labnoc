@@ -11,7 +11,7 @@ from labnoc import assignment, design, search, work_order
 from labnoc.provenance import archive_writer
 
 
-def example(directory, output):
+def example(directory, output, *, hypothesis=None):
     db = directory / "demo.sqlite"
     with archive_writer(db):
         pass
@@ -25,6 +25,8 @@ def example(directory, output):
     form = directory / "design.json"
     data = dict(experiment="учебный-пример", description="Учебное задание", evidence=evidence,
                 assignments=[], work_plan=plan)
+    if hypothesis is not None:
+        data["hypothesis"] = hypothesis
     form.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     rev = design.register(db, form, "Учебный оператор", "Учебное согласование")
     order = work_order.issue(db, draft, rev, output)

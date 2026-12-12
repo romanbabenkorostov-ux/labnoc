@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import assignment, design
 from .inventory import write_json
+from .result_value import describe_result
 from .order_return import read_receipt
 from .work_order import planned_rows
 from .provenance import archive_writer, database
@@ -71,7 +72,7 @@ def export(path, identifier):
     for row in receipt["results"]:
         name, repeat = variants[row["key"]]
         sheet, cell = row["cell"].rsplit("!", 1)
-        entry = {**criteria, "unit": plan["unit"], "result:method": plan["method"],
+        entry = {**criteria, **describe_result(row["value"]), "unit": plan["unit"], "result:method": plan["method"],
                  "result:plannedRow": {"id": "urn:uuid:" + row["key"]},
                  "result:variant": name, "result:repeat": repeat,
                  "locations": [{"type": "Locator", "file": source["id"], "sheet": sheet, "cell": cell}]}

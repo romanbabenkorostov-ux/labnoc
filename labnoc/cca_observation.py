@@ -2,7 +2,6 @@
 import argparse
 import json
 import math
-import re
 from contextlib import closing
 from datetime import date
 from io import BytesIO
@@ -12,15 +11,15 @@ from uuid import UUID
 from openpyxl import Workbook, load_workbook
 
 
+from .result_value import describe_result
+
+
 def measurement(raw):
-    if type(raw) in (float, int) and math.isfinite(raw):
+    description = describe_result(raw)
+    if description["result:kind"] == "numeric":
         return "=", raw
-    if isinstance(raw, str):
-        match = re.fullmatch(r"<\s*([0-9]+(?:[.,][0-9]+)?)", raw.strip())
-        if match:
-            limit = float(match[1].replace(",", "."))
-            if math.isfinite(limit) and limit > 0:
-                return "<", limit
+    if "result:limit" in description:
+        return "<", description["result:limit"]
     raise ValueError("Требуется число или запись вида <0,50 с положительным пределом")
 
 
