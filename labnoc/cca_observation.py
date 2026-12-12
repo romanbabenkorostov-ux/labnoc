@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import sqlite3
 from contextlib import closing
 from datetime import date
 from io import BytesIO
@@ -52,12 +53,24 @@ def observation_fields(document, binding, demo):
                   data_origin=binding["origin"])
 
 
-def write_observation(document, binding, template, output, *, demo=False):
+def write_observation(document, binding, template, output, *, demo=False, catalog=None):
     batch = isinstance(binding, list)
     bindings = binding if batch else [binding]
     if not bindings:
         raise ValueError("Ведомость требует хотя бы одну привязку")
     rows = [observation_fields(document, item, demo) for item in bindings]
+    if catalog is not None:
+        with closing(sqlite3.connect(Path(catalog).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("BEGIN")
+            for item in bindings:
+                analyte = db.execute("SELECT name_ru, unit FROM analyte WHERE analyte_code=?",
+                                     (item["analyte_code"],)).fetchone()
+                if analyte != (item["indicator"], item["unit"]):
+                    raise ValueError("Код показателя, название или единица расходятся со справочником CCA")
+                method = db.execute("SELECT name FROM method WHERE method_code=?",
+                                    (item["method_code"],)).fetchone()
+                if method != (item["result:method"],):
+                    raise ValueError("Код или название метода расходятся со справочником CCA")
     registrations = [fields["reg_no"] for fields in rows]
     if len(set(registrations)) != len(rows):
         raise ValueError("Повторная привязка строки в одной ведомости")
@@ -92,6 +105,7 @@ if __name__ == "__main__":
     for key in ("document", "binding", "template", "output"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--demo", action="store_true", help="Учебная ведомость для изолированной базы CCA")
+    parser.add_argument("--catalog", type=Path, help="Сверить коды, названия и единицу со снимком soil_lab SQLite")
     args = parser.parse_args()
     print(write_observation(json.loads(args.document.read_bytes()), json.loads(args.binding.read_bytes()),
-                            args.template, args.output, demo=args.demo))
+                            args.template, args.output, demo=args.demo, catalog=args.catalog))
