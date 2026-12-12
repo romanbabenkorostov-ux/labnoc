@@ -66,6 +66,14 @@ class WorkbookReturn(unittest.TestCase):
             self.assertEqual(list(graph.objects(node, terms.limit)), list(graph.objects(None, terms.limit)))
             self.assertEqual([v.toPython() for v in graph.objects(node, terms.limit)], [0.5])
 
+    def test_detection_and_quantification_limits(self):
+        from labnoc.result_value import describe_result
+        from labnoc.cca_observation import measurement
+        for raw, kind in (("<LOD", "belowLOD"), ("< lod", "belowLOD"), ("<LOQ", "belowLOQ")):
+            self.assertEqual(describe_result(raw), {"result:kind": kind, "result:qualifier": "<"})
+            with self.assertRaises(ValueError):
+                measurement(raw)
+
     def test_preview_keeps_archive_unchanged(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
