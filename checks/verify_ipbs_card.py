@@ -1,14 +1,18 @@
 ﻿"""Сверка выпущенной карточки и встроенного XLSX с двумя первоисточниками."""
 import base64
 import hashlib
+import sqlite3
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
 from labnoc.inventory import WORD
+from labnoc.provenance import register, export_revision
+from labnoc import ipbs_card
 
 from openpyxl import load_workbook
 
@@ -40,6 +44,63 @@ class CardTable(DownloadLinks):
 
 
 class PublishedCard(unittest.TestCase):
+    def test_series_from_sources_through_archive(self):
+        sources = Path("опыты")
+        book, = sources.glob("данные 1.5*.xlsx")
+        report, = sources.glob("*226-312.docx")
+        source_rows = compare(book, report)
+        self.assertEqual(len(source_rows), 18)
+        expected = {}
+        for row in source_rows:
+            self.assertIsNotNone(row["excel"])
+            self.assertEqual(row["excel"], row["report"])
+            key = row["sheet"], row["cell"]
+            self.assertNotIn(key, expected)
+            expected[key] = (row["excel"], row["block"], row["table_row"], row["table_column"],
+                             1 if row["form"] == "оксид" else 2)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / "архив.sqlite"
+            rev = register(db, book, report, "Проверка", "Сверка таблицы 1.5.1")
+            doc = export_revision(db, rev)
+            archive_rows = {}
+            for obs in doc["observations"]:
+                excel, word = obs["locations"]
+                self.assertEqual((obs["unit"], obs["aggregation"]),
+                                 ("% от контроля", "Среднее значение по источнику"))
+                archive_rows[excel["sheet"], excel["cell"]] = (
+                    obs["value"], word["block"], word["row"], word["column"], word["component"])
+            self.assertEqual(len(doc["observations"]), len(expected))
+            self.assertEqual(archive_rows, expected)
+            card = root / "результат.html"
+            ipbs_card.export(db, rev, card)
+            table = CardTable()
+            table.feed(card.read_text(encoding="utf-8"))
+            (_, href), = table.files
+            with closing(load_workbook(BytesIO(base64.b64decode(href.split(",", 1)[1], validate=True)))) as wb:
+                meta = dict(wb["Паспорт"].values)
+                self.assertEqual((meta["Редакция ряда"], meta["Агрегация"]),
+                                 (rev, "Среднее значение по источнику"))
+                header, *rows = wb["Наблюдения"].values
+                self.assertEqual(header[3], "ИПБС, % от контроля")
+                self.assertEqual(len(rows), len(expected))
+                self.assertEqual({(r[4], r[5]): (r[3], *r[6:]) for r in rows}, expected)
+
+            incomplete = root / "учебный-пропуск.xlsx"
+            with closing(load_workbook(book)) as wb:
+                wb["ИПБС оксид и нанооксид"]["C4"].value = None
+                wb.save(incomplete)
+            blank, = [r for r in compare(incomplete, report) if r["cell"] == "C4"]
+            self.assertIsNone(blank["excel"])
+            self.assertFalse(blank["equal"])
+            with self.assertRaisesRegex(ValueError, "18 значений"):
+                register(db, incomplete, report, "Проверка", "Проверка пропуска", rev)
+            with closing(sqlite3.connect(db)) as conn:
+                self.assertEqual(conn.execute("SELECT id FROM revision").fetchall(), [(rev,)])
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM observation").fetchone(), (18,))
+            self.assertEqual(export_revision(db, rev), doc)
+
     def test_two_sources(self):
         html = Path("local/cards/ipbs-1.5.1.html").read_text(encoding="utf-8")
         table = CardTable()
