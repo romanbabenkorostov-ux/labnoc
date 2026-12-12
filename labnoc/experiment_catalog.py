@@ -153,7 +153,11 @@ def generate(sources, directory, ipbs_card=None):
                     raise ValueError(f"Карточка ИПБС относится к другой версии {path.name}")
         (directory/"ipbs.html").write_text(html, "utf8")
         groups[0][1].append(("ipbs.html","ИПБС · таблица 1.5.1, выпуск оконной программы"))
-    parts = ["<p>Разделы сохраняют структуру авторских отчётов. Один опыт может включать несколько разделов, "
+    from .portable_html import publish
+    full = publish(directory, groups, books, reports, report25)
+    parts = ["<p>" + link(full.name, "Полный архив одним HTML, включая восемь первоисточников") + "</p>",
+             "<p>" + link("case-2025-large.html","Большой опыт 2025 · одним файлом") + " · " + link("case-2025-small.html","Маленький опыт 2025 · одним файлом") + "</p>",
+             "<p>Разделы сохраняют структуру авторских отчётов. Один опыт может включать несколько разделов, "
              "методик и листов. За 2026 год доступна книга нормативов 3.3. Год постановки отдельных опытов "
              "по ней не установлен.</p>"]
     for title, pages in groups:
