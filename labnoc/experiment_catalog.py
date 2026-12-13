@@ -166,6 +166,8 @@ def generate(sources, directory, ipbs_card=None):
     for title, pages in groups:
         parts.append(f"<h2>{escape(title)}</h2><ul>"+ "".join("<li>"+link(n,t)+"</li>" for n,t in pages)+"</ul>")
     write_page(directory/"index.html","Опыты ЛабНОЦ · 2024–2026",parts)
+    from .elementary import publish as publish_elementary
+    publish_elementary(sources, directory)
     print([(label,len(items)) for label,items in groups])
 
 

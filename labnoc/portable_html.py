@@ -74,11 +74,13 @@ class Tables(HTMLParser):
             self.row = None
 
 
-def pack(body, name, title, sources, references, members=()):
+def pack(body, name, title, sources, references, members=(), *, elementary=None):
     prefix = body.encode()
     manifest = {"@context": {**CONTEXT, "lab": LAB}, "type": "lab:CatalogPackage" if members else "lab:ExperimentCard",
                 "lab:format": FORMAT, "lab:filename": name, "lab:title": title, "sources": sources,
                 "lab:references": references, "lab:members": list(members), "lab:htmlSha256": sha(prefix)}
+    if elementary is not None:
+        manifest["lab:elementaryExperiment"] = elementary
     if not members:
         parser = Tables()
         parser.feed(body)
