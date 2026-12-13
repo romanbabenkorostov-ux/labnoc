@@ -6,13 +6,26 @@ from contextlib import closing
 from pathlib import Path
 import traceback
 
-from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import (QApplication, QComboBox, QInputDialog, QFileDialog, QHBoxLayout, QLabel,
+from PySide6.QtCore import QSettings, QThread, Qt
+from PySide6.QtWidgets import (QApplication, QComboBox, QProgressDialog, QInputDialog, QFileDialog, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
-from labnoc import ipbs_card, order_return, workspace_pair as pairs
+from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
 from labnoc.pilot_records import SECTIONS, records, save_book
+
+
+class CatalogImport(QThread):
+    def __init__(self, path, folder, parent):
+        super().__init__(parent)
+        self.path,self.folder=path,folder
+        self.error=None
+
+    def run(self):
+        try:
+            experiment_store.import_directory(self.path,self.folder)
+        except Exception as exc:
+            self.error=str(exc)
 
 
 class Desktop(QWidget):
@@ -26,15 +39,18 @@ class Desktop(QWidget):
         layout = QVBoxLayout(self)
         actions = QHBoxLayout()
         layout.addLayout(actions)
-        for label, fn in (("Открыть базу", self.choose), ("Принять XLSX", self.receive),
-                          ("Выпустить HTML", self.publish), ("Сохранить выборку XLSX", self.save),
+        for label, fn in (("Открыть базу", self.choose), ("Загрузить каталог HTML", self.load_catalog), ("Принять XLSX", self.receive),
+                          ("Экспорт HTML", self.publish), ("Сохранить выборку XLSX", self.save),
                           ("Объединить пару", self.merge_pair), ("Версии", self.versions),
                           ("Рисунки", self.view_picture), ("Добавить рисунок", self.picture), ("Проверить KMZ", self.map_file)):
+            if label == "Объединить пару":
+                actions=QHBoxLayout()
+                layout.addLayout(actions)
             button = QPushButton(label)
             actions.addWidget(button)
             button.clicked.connect(lambda checked=False, action=fn: self.guard(action))
         self.section = QComboBox()
-        self.section.addItems([*SECTIONS, "Принятые результаты"])
+        self.section.addItems(["Опыты", *SECTIONS, "Принятые результаты"])
         layout.addWidget(self.section)
         self.query = QLineEdit()
         self.query.setPlaceholderText("Поиск по текущему разделу")
@@ -70,7 +86,11 @@ class Desktop(QWidget):
     def refresh(self):
         if not self.path:
             return
-        if self.section.currentText() in SECTIONS:
+        if self.section.currentText()=="Опыты":
+            self.headers=("Название","Вид","Файл","Редакция")
+            self.archive_entries=experiment_store.entries(self.path)
+            self.rows=[row for row,_ in self.archive_entries]
+        elif self.section.currentText() in SECTIONS:
             self.headers, self.rows = records(self.path, self.section.currentText())
         else:
             with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
@@ -83,15 +103,25 @@ class Desktop(QWidget):
     def filter(self):
         if not self.path:
             return
-        text = self.query.text().casefold().strip()
-        self.visible = [row for row in self.rows if any(text in str(v).casefold() for v in row)]
+        query = self.query.text().strip()
+        if self.section.currentText() == "Опыты":
+            terms = experiment_store.normalize(query).split()
+            self.visible = [row for row, details in self.archive_entries
+                            if all(term in details for term in terms)]
+        else:
+            text = query.casefold()
+            self.visible = [row for row in self.rows if any(text in str(v).casefold() for v in row)]
         self.table.setColumnCount(len(self.headers))
         self.table.setHorizontalHeaderLabels(self.headers)
         self.table.setRowCount(len(self.visible))
         for i, row in enumerate(self.visible):
             for j, value in enumerate(row):
                 self.table.setItem(i, j, QTableWidgetItem("" if value is None else str(value)))
-        self.status.setText(f"{self.path}   Строк: {len(self.visible)}")
+        if self.section.currentText()=="Опыты":
+            self.table.setColumnWidth(0,460)
+            self.table.setColumnWidth(2,220)
+        self.status.setText("Загрузите каталог HTML или откройте заполненную базу" if
+                            self.section.currentText()=="Опыты" and not self.rows else f"{self.path}   Строк: {len(self.visible)}")
 
     def require_db(self):
         if not self.path:
@@ -107,9 +137,53 @@ class Desktop(QWidget):
             self.refresh()
             self.status.setText(f"Принят возврат · {receipt}")
 
+    def load_catalog(self):
+        self.require_db()
+        name=QFileDialog.getExistingDirectory(self,"Каталог HTML опытов",str(app_folder()/"sample"/"catalog"))
+        if not name:
+            return
+        self.loader=CatalogImport(self.path,Path(name),self)
+        self.progress=QProgressDialog("Проверка HTML и загрузка опытов в рабочую базу…", "",0,0,self)
+        self.progress.setCancelButton(None)
+        self.progress.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.progress.setWindowFlag(Qt.WindowType.WindowCloseButtonHint,False)
+        self.progress.show()
+        self.loader.finished.connect(self.import_finished)
+        self.loader.start()
+
+    def import_finished(self):
+        self.progress.close()
+        self.progress.deleteLater()
+        error=self.loader.error
+        self.loader.deleteLater()
+        self.loader=None
+        self.query.clear()
+        self.section.setCurrentText("Опыты")
+        self.guard(self.refresh)
+        if error:
+            QMessageBox.warning(self,"Загрузка каталога",error)
+        else:
+            self.status.setText(f"Каталог загружен · записей в базе: {len(self.rows)}")
+
+    def closeEvent(self,event):
+        loader=getattr(self,"loader",None)
+        if loader and loader.isRunning():
+            event.ignore()
+        else:
+            super().closeEvent(event)
+
     def publish(self):
         self.require_db()
         i = self.table.currentRow()
+        if self.section.currentText()=="Опыты":
+            if i<0:
+                raise ValueError("Выберите опыт или карточку в результатах поиска")
+            _,_,filename,uid=self.visible[i]
+            name,_=QFileDialog.getSaveFileName(self,"Экспорт выбранного опыта",Path(filename).name,"HTML (*.html)")
+            if name:
+                experiment_store.export_selected(self.path,uid,Path(name))
+                self.status.setText(f"Экспорт завершён · {name}")
+            return
         if self.section.currentText() != SECTIONS[0] or i < 0:
             raise ValueError("Выберите строку в разделе ИПБС 2024")
         name, _ = QFileDialog.getSaveFileName(self, "Карточка редакции", "ipbs.html", "HTML (*.html)")
@@ -188,16 +262,22 @@ def app_folder():
     return Path(sys.executable).parent if getattr(sys,"frozen",False) else Path.cwd()
 
 
-def initialize():
-    path = pairs.discover(app_folder())
-    return path
+def initialize(folder=None):
+    folder=folder or app_folder()
+    config=folder/"workspace.json"
+    if config.is_file():
+        database=Path(json.loads(config.read_text("utf-8-sig"))["database"])
+        if not database.is_absolute() or not database.is_file():
+            raise ValueError("Рабочая база из workspace.json недоступна")
+        return pairs.adopt(database)
+    return pairs.discover(folder)
 
 
 def main():
     if sys.argv[1:2] == ["--init-workspace"]:
         try:
             folder=Path(sys.argv[2]) if len(sys.argv)==3 else app_folder()
-            pairs.discover(folder)
+            initialize(folder)
         except Exception:
             (folder/"init-error.txt").write_text(traceback.format_exc(),"utf8")
             sys.exit(1)
@@ -210,6 +290,14 @@ def main():
         window.show()
         app.processEvents()
         run(window, sys.argv[2], sys.argv[1] == "--verify-restart")
+        return
+    if len(sys.argv)==6 and sys.argv[1]=="--verify-experiment":
+        from checks.desktop_smoke import export_experiment
+        output=Path(sys.argv[5])
+        window.settings=QSettings(str(output.parent/"test-settings.ini"),QSettings.Format.IniFormat)
+        window.show()
+        app.processEvents()
+        export_experiment(window,Path(sys.argv[2]),sys.argv[3],sys.argv[4],output)
         return
     saved = window.settings.value("database")
     def startup():

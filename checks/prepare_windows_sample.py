@@ -1,6 +1,8 @@
 """Подготовить каталог примера для обоих вариантов одной сборки."""
 import shutil
 import sys
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -10,6 +12,17 @@ from checks.verify_work_order import example
 def prepare(output):
     output.mkdir()
     shutil.copyfile("local/science-sample.sqlite", output / "demo.sqlite")
+    from labnoc import ipbs_card
+    from labnoc.portable_html import pack
+    from labnoc.provenance import export_revision
+    with closing(sqlite3.connect(output/"demo.sqlite")) as db:
+        rev,=db.execute("SELECT id FROM revision ORDER BY ordinal DESC LIMIT 1").fetchone()
+    document=export_revision(output/"demo.sqlite",rev)
+    html=ipbs_card.render(document).removesuffix("</html>")
+    catalog=output/"catalog"
+    catalog.mkdir()
+    (catalog/"ipbs.html").write_bytes(pack(html,"ipbs.html","ИПБС 2024 · таблица 1.5.1",
+                                           document["sources"],[]))
     issued = output / "assignment.xlsx"
     example(output, issued, hypothesis="Учебный пример возврата")
     wb = load_workbook(issued)

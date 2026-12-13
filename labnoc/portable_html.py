@@ -41,11 +41,15 @@ class Tables(HTMLParser):
     """Порядок таблиц, строк и ячеек соответствует отображаемому документу."""
     def __init__(self):
         super().__init__()
+        self.words = []
+        self.hidden = False
         self.tables = []
         self.row = None
         self.cell = None
 
     def handle_starttag(self, tag, attrs):
+        if tag in ("script","style"):
+            self.hidden=True
         if tag == "table":
             self.tables.append([])
         elif tag == "tr" and self.tables:
@@ -55,10 +59,14 @@ class Tables(HTMLParser):
             self.cell = []
 
     def handle_data(self, data):
+        if not self.hidden and data.strip():
+            self.words.append(data.strip())
         if self.cell is not None:
             self.cell.append(data)
 
     def handle_endtag(self, tag):
+        if tag in ("script","style"):
+            self.hidden=False
         if tag in ("td", "th") and self.cell is not None:
             self.row.append("".join(self.cell))
             self.cell = None
@@ -74,6 +82,7 @@ def pack(body, name, title, sources, references, members=()):
     if not members:
         parser = Tables()
         parser.feed(body)
+        manifest["lab:searchText"] = " ".join(parser.words)
         manifest["lab:tables"] = [{"lab:ordinal": n, "lab:rows": [
             {"lab:ordinal": i, "lab:values": {"@list": cells}} for i, cells in enumerate(table, 1)]}
             for n, table in enumerate(parser.tables, 1)]
@@ -194,7 +203,10 @@ def publish(directory, groups, books, reports, report25):
         def attachment(name, label, data, mime, kind):
             digest = sha(data)
             parts.append(f'<p><a download="{escape(name,quote=True)}" data-member="{digest}" href="{uri(data,mime)}">{escape(label)}</a></p>')
-            members.append({"filename":name,"sha256":digest,"lab:kind":kind})
+            member={"filename":name,"sha256":digest,"lab:kind":kind}
+            if kind=="card":
+                member["lab:cardId"]=read_package(data)["id"]
+            members.append(member)
         for group, pages in selection:
             parts.append(f"<h2>{escape(group)}</h2>")
             for name, title in pages:

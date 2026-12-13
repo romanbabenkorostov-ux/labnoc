@@ -20,6 +20,7 @@ def run(window, directory, restart):
         assert window.table.rowCount() == 5
     else:
         window.open_database(db)
+        window.section.setCurrentText(SECTIONS[0])
         window.query.setText("Cu")
         assert window.table.rowCount() == 6
         window.table.selectRow(0)
@@ -44,3 +45,17 @@ def run(window, directory, restart):
     window.settings.sync()
     (root / ("restart.json" if restart else "check.json")).write_text(
         json.dumps({"database": str(db), "received_rows": 5, "kmz": True}, ensure_ascii=False), "utf8")
+
+def export_experiment(window,database,query,filename,output):
+    from labnoc.portable_html import read_package
+    window.open_database(database)
+    window.section.setCurrentText("Опыты")
+    window.query.setText(query)
+    matches=[i for i,row in enumerate(window.visible) if row[2]==filename]
+    assert len(matches)==1, (query,filename,len(matches))
+    index,=matches
+    uid=window.visible[index][-1]
+    window.table.selectRow(index)
+    with patch.object(QFileDialog,"getSaveFileName",return_value=(str(output),"")):
+        window.publish()
+    assert read_package(output.read_bytes())["id"]==uid

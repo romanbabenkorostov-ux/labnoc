@@ -36,7 +36,10 @@ def write_page(path, title, parts):
 
 
 def source_note(path, directory):
-    href = quote(Path(os.path.relpath(path, directory)).as_posix(), safe="/")
+    try:
+        href = quote(Path(os.path.relpath(path, directory)).as_posix(), safe="/")
+    except ValueError:  # Первичные документы и каталог выпуска на разных томах Windows.
+        href = "#sources"
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     return f'<p>{link(href, path.name)}<br><small>SHA-256 {digest}</small></p>'

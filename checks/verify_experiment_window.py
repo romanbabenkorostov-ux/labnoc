@@ -1,0 +1,46 @@
+﻿"""Сквозной путь в окне PySide6 на пустой рабочей паре."""
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from PySide6.QtCore import QEventLoop,QSettings,QTimer
+from PySide6.QtWidgets import QApplication,QFileDialog
+from checks.desktop_smoke import export_experiment
+from labnoc.desktop import Desktop
+from labnoc.portable_html import pack
+from labnoc.workspace_pair import discover
+
+
+class ExperimentWindow(unittest.TestCase):
+    def test_import_find_export(self):
+        app=QApplication.instance() or QApplication(sys.argv[:1])
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            folder=root/"catalog"
+            folder.mkdir()
+            path=discover(root/"work")
+            card=pack("<body><p>Контроль: подвижный фосфор</p><table><tr><td>16.2</td></tr></table>",
+                      "result.html","Почвенный опыт",[],[])
+            (folder/"result.html").write_bytes(card)
+            win=Desktop()
+            win.settings=QSettings(str(root/"settings.ini"),QSettings.Format.IniFormat)
+            win.open_database(path)
+            self.assertEqual(win.section.currentText(),"Опыты")
+            for _ in range(2):
+                loop=QEventLoop()
+                with patch.object(QFileDialog,"getExistingDirectory",return_value=str(folder)):
+                    win.load_catalog()
+                    win.loader.finished.connect(loop.quit)
+                    QTimer.singleShot(30000,loop.quit)
+                    loop.exec()
+                app.processEvents()
+                self.assertEqual(win.table.rowCount(),1)
+            (folder/"result.html").unlink()
+            exported=root/"chosen.html"
+            export_experiment(win,path,"ФОСФОР контроль 16,2","result.html",exported)
+            self.assertEqual(exported.read_bytes(),card)
+            win.query.setText("нет_такой_записи")
+            self.assertEqual(win.table.rowCount(),0)
+            win.close()
