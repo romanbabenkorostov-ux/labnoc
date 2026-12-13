@@ -9,6 +9,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils.cell import coordinate_from_string
 from .measurement_book import HEADERS, REACTION, create, validate
 
+from .archive2025 import field_unit
+from openpyxl.utils import column_index_from_string
 from .elementary_profiles import thresholds, workbook24
 from .chart_check2025 import compare as compare_figures
 from .check_ipbs import compare
@@ -37,25 +39,35 @@ def write_group(directory, slug, title, groups, sources):
         # В ведомости 2025 года верхняя матрица содержит повторности,
         # нижняя — опубликованные значения валового содержания.
         repeats = slug in ("small25", "large25") and coordinate_from_string(rows[0][0])[1] < 23
+        observations = []
+        if repeats:
+            body += "<p>Три строки исходной ведомости — независимые повторности опыта для учёта пространственной неоднородности почвы. Уровень подтверждён владельцем данных.</p>"
         for ordinal, (address, value, evidence) in enumerate(rows, 1):
             if address.startswith(("Рисунок", "Таблица", "Абзац")):
                 kind = "опубликованное значение"
             elif repeats:
-                kind = "повторность"
+                kind = "повторность опыта"
             elif slug.startswith("sheet24-"):
                 kind = "агрегат"
             elif slug.startswith("sheet26-"):
                 kind = "норматив"
             else:
                 kind = "опубликованное значение"
+            observation = {"lab:address": address, "lab:value": value, "lab:evidence": evidence,
+                           "lab:role": "publication" if address.startswith(("Рисунок", "Таблица", "Абзац")) else "sourceValue"}
+            unit_id = None
+            if kind == "повторность опыта":
+                column, row_number = coordinate_from_string(address)
+                unit_id = field_unit(column_index_from_string(column), row_number)
+                observation.update({"lab:role": "replicate", "lab:replicationLevel": "experimentalUnit",
+                                    "lab:experimentalUnit": unit_id, "lab:repeat": ordinal})
+            observations.append(observation)
             measurements.append((name, condition, "См. условия и источник", indicator, kind,
-                                 ordinal if kind == "повторность" else None,
-                                 "среднее" if kind == "агрегат" else None, None, value, None, address + " · " + evidence))
+                                 ordinal if kind == "повторность опыта" else None,
+                                 "среднее" if kind == "агрегат" else None, None, value, None, address + " · " + evidence,
+                                 None, None, unit_id, None))
         details = {"lab:condition": condition, "lab:indicator": indicator,
-                   "lab:observations": [{"lab:address": address, "lab:value": value,
-                                         "lab:evidence": evidence,
-                                         "lab:role": ("publication" if address.startswith(("Рисунок", "Таблица", "Абзац"))
-                                                      else "replicate" if repeats else "sourceValue")} for address, value, evidence in rows]}
+                   "lab:observations": observations}
         card = pack(body, name, heading, sources, [], elementary=details)
         digest = sha(card)
         members.append({"filename": name, "sha256": digest, "lab:kind": "card",

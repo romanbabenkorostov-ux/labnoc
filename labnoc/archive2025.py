@@ -15,6 +15,12 @@ from .design import research_fields, ROLES, read
 from .sites import load_sites, render_sites
 
 
+def field_unit(column, row):
+    """Локальный ключ единицы опыта по ячейке варианта в исходной ведомости."""
+    start = 1 if column < 8 else 8 if column < 15 else 15
+    return f"ЛабНОЦ-2025/Лист1!{get_column_letter(start)}{row}"
+
+
 def cell_text(cell):
     if cell.value is None:
         return "нет значения"
@@ -79,8 +85,9 @@ def excel_download(sheet, sections, title, slug, filename, digest, design):
                     cell = sheet.cell(n, c)
                     repeat = (n - header - 1) % 3 + 1 if header == 2 else None
                     records.append((f"{start}/{header}/{variant}/{indicator}", variant, "Не указана в ведомости",
-                                    indicator, "повторность" if repeat else "опубликованное значение",
-                                    repeat, None, None, cell.value, None))
+                                    indicator, "повторность опыта" if repeat else "опубликованное значение",
+                                    repeat, None, None, cell.value, None, cell.coordinate, None, None,
+                                    field_unit(start, n) if repeat else None, None))
         attach_data(workbook, title, records,
                     ((a["role"], a["full_name"]) for a in (design or {}).get("assignments", [])))
         return workbook_link(workbook, f"2025-{slug}.xlsx")

@@ -15,11 +15,11 @@ from sqlalchemy import text
 
 from . import assignment, design, work_profile, measurement_book
 from .provenance import archive_writer, database
-from .work_order import RESULT_HEADERS, order_fields, planned_rows
+from .work_order import RESULT_HEADERS, order_fields, planned_rows, result_headers
 
 
-def validated_rows(sheet, expected):
-    for column, header in enumerate(RESULT_HEADERS, 1):
+def validated_rows(sheet, expected, headers=RESULT_HEADERS):
+    for column, header in enumerate(headers, 1):
         cell = sheet.cell(1, column)
         if cell.value != header:
             raise ValueError(f"Результаты!{cell.coordinate}: изменён заголовок")
@@ -85,7 +85,7 @@ def receive(path, source, previous=None):
                                             ((key, name, repeat) for key, (name, repeat) in keys.items()))
             work_profile.verify(book, profile)
         measurement_book.verify_order(book, identifier, draft, snapshot, planned_rows(identifier, snapshot["work_plan"]))
-        rows = validated_rows(book["Результаты"], keys)
+        rows = validated_rows(book["Результаты"], keys, result_headers(snapshot["work_plan"]))
         head = conn.exec_driver_sql("SELECT id,ordinal FROM order_return WHERE order_id=? ORDER BY ordinal DESC LIMIT 1",
                                     (identifier,)).first()
         if previous != (head.id if head else None):
@@ -110,8 +110,23 @@ def read_receipt(path, receipt):
                 "WHERE r.id=?", (receipt,)).mappings().one()
             rows = conn.exec_driver_sql("SELECT * FROM returned_row WHERE receipt=? ORDER BY row_number",
                                         (receipt,)).mappings()
-            return dict(header, results=[dict(key=r["row_key"], cell=f"Результаты!D{r['row_number']}",
-                                              value=json.loads(r["value_json"]), comment=r["comment"]) for r in rows])
+            plan = design.read(path, header["design"])["work_plan"]
+            profiles = {v["name"]: v.get("determinations") for v in plan["variants"]}
+            by_key = {key: profiles[name][position - 1] for key, name, position in
+                      planned_rows(header["order_id"], plan) if profiles[name]}
+            results = [dict(key=r["row_key"], cell=f"Результаты!D{r['row_number']}",
+                                              value=json.loads(r["value_json"]), comment=r["comment"],
+                                              **({"determination": by_key[r["row_key"]]} if r["row_key"] in by_key else {})) for r in rows]
+            summary = {}
+            received = {r["key"] for r in results if r["value"] is not None}
+            for variant in plan["variants"]:
+                if variant.get("determinations"):
+                    name = variant["name"]
+                    actual = [by_key[key] for key, label, _ in planned_rows(header["order_id"], plan)
+                              if key in received and label == name]
+                    summary[name] = dict(planned=measurement_book.replication_counts(variant["determinations"]),
+                                         received=measurement_book.replication_counts(actual))
+            return dict(header, results=results, **({"replication": summary} if summary else {}))
     finally:
         engine.dispose()
 
@@ -127,7 +142,8 @@ def preview(path, source, previous=None):
         receipt = read_receipt(snapshot, identifier)
         missing = sum(row["value"] is None for row in receipt["results"])
         return dict(order=receipt["order_id"], design=receipt["design"], sha256=receipt["digest"],
-                    rows=len(receipt["results"]), missing=missing, ordinal=receipt["ordinal"])
+                    rows=len(receipt["results"]), missing=missing, ordinal=receipt["ordinal"],
+                    **({"replication": receipt["replication"]} if "replication" in receipt else {}))
 
 
 if __name__ == "__main__":

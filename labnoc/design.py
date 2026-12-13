@@ -91,14 +91,19 @@ def register(db_path, form, author, reason, previous=None):
         total = 0
         for variant in variants:
             name = required(variant, "name")
-            repeats = variant.get("repeats")
+            entries = variant.get("determinations")
+            repeats = variant.get("repeats", len(entries) if isinstance(entries, list) else None)
             if name.casefold() in names or type(repeats) is not int or repeats < 1:
                 raise ValueError("Проверьте название варианта и число повторностей")
             total += repeats
             if total > 1048575:
                 raise ValueError("Строки задания превышают вместимость листа Excel")
             names.add(name.casefold())
-            rows.append(dict(name=name, repeats=repeats))
+            record = dict(name=name, repeats=repeats)
+            if "determinations" in variant:
+                from .measurement_book import validate_plan
+                record["determinations"] = validate_plan(name, repeats, variant["determinations"])
+            rows.append(record)
         snapshot["work_plan"] = dict(draft=required(plan, "draft"), method=required(plan, "method"),
                                      unit=required(plan, "unit"), variants=rows,
                                      approval=evidence(plan["approval"], form.parent))

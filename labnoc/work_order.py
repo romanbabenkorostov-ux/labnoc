@@ -17,6 +17,12 @@ from .provenance import archive_writer
 RESULT_HEADERS = ("Ключ строки", "Вариант", "Повторность", "Значение", "Комментарий")
 
 
+def result_headers(plan):
+    if any(v.get("determinations") for v in plan["variants"]):
+        return (*RESULT_HEADERS[:2], "Строка варианта", *RESULT_HEADERS[3:])
+    return RESULT_HEADERS
+
+
 def order_fields(identifier, issued, draft, snapshot):
     plan = snapshot["work_plan"]
     approval = plan["approval"]
@@ -70,7 +76,7 @@ def issue(path, draft_id, revision, output):
         info.column_dimensions["A"].width = 28
         info.column_dimensions["B"].width = 90
         sheet = book.create_sheet("Результаты")
-        sheet.append(RESULT_HEADERS)
+        sheet.append(result_headers(plan))
         for cell in sheet[1]:
             cell.font = Font(bold=True)
         for col, width in enumerate((40, 35, 18, 19, 50), 1):

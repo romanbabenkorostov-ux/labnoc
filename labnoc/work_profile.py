@@ -12,6 +12,7 @@ def document(identifier, draft, snapshot, rows):
     context["lab"] = "urn:labnoc:work-order:v1:"
     plan = snapshot["work_plan"]
     approval = plan["approval"]
+    profiles = {v["name"]: v.get("determinations") for v in plan["variants"]}
     return {
         "@context": context, "id": "urn:uuid:" + identifier, "type": "lab:WorkOrder",
         "lab:profile": FORMAT, "lab:draft": {"id": "urn:uuid:" + draft["id"]},
@@ -23,7 +24,9 @@ def document(identifier, draft, snapshot, rows):
                      "filename": approval["file"], "sha256": approval["sha256"]}],
         "lab:approvalLocator": approval["locator"],
         "lab:rows": [{"id": "urn:uuid:" + key, "type": "lab:PlannedRow",
-                      "lab:variant": name, "lab:repeat": repeat} for key, name, repeat in rows]
+                      "lab:variant": name, "lab:repeat": repeat,
+                      **({"lab:determination": {"lab:" + k: v for k, v in profiles[name][repeat - 1].items()}}
+                         if profiles[name] else {})} for key, name, repeat in rows]
     }
 
 

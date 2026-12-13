@@ -142,7 +142,11 @@ class Desktop(QWidget):
             self.section.setCurrentText("Принятые результаты")
             self.query.clear()
             self.refresh()
-            self.status.setText(f"Принят возврат · {receipt}")
+            summary = order_return.read_receipt(self.path, receipt).get("replication", {})
+            details = [f"{name}: опытных единиц с результатом {info['received']['experimental_units']}, "
+                       f"определений {info['received']['determinations']} из {info['planned']['determinations']}"
+                       for name, info in summary.items()]
+            self.status.setText(" · ".join([f"Принят возврат · {receipt}", *details]))
 
     def load_catalog(self):
         self.require_db()
