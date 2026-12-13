@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QProgressDialog, QInputD
                                QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
+from labnoc import bundled_catalog, user_guide
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
 from labnoc.pilot_records import SECTIONS, records, save_book
 
@@ -31,7 +32,7 @@ class CatalogImport(QThread):
 class Desktop(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("ПочваКонтроль")
+        self.setWindowTitle("ПочваКонтроль — " + user_guide.CENTER)
         self.resize(1100, 620)
         self.settings = QSettings("ЛабНОЦ", "ПочваКонтроль")
         self.path = None
@@ -49,6 +50,9 @@ class Desktop(QWidget):
             button = QPushButton(label)
             actions.addWidget(button)
             button.clicked.connect(lambda checked=False, action=fn: self.guard(action))
+        guide_button = QPushButton("Золотой путь и философия программы")
+        guide_button.clicked.connect(lambda: user_guide.show(self))
+        layout.addWidget(guide_button)
         self.section = QComboBox()
         self.section.addItems(["Опыты", *SECTIONS, "Принятые результаты"])
         layout.addWidget(self.section)
@@ -273,15 +277,22 @@ def app_folder():
     return Path(sys.executable).parent if getattr(sys,"frozen",False) else Path.cwd()
 
 
-def initialize(folder=None):
+def initialize(folder=None, saved=None):
     folder=folder or app_folder()
     config=folder/"workspace.json"
-    if config.is_file():
+    if saved is not None:
+        database = pairs.adopt(saved)
+    elif config.is_file():
         database=Path(json.loads(config.read_text("utf-8-sig"))["database"])
         if not database.is_absolute() or not database.is_file():
             raise ValueError("Рабочая база из workspace.json недоступна")
-        return pairs.adopt(database)
-    return pairs.discover(folder)
+        database = pairs.adopt(database)
+    else:
+        database = pairs.discover(folder)
+    # В разнесённой установке помощник запущен непосредственно с диска среды Qt.
+    runtime = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else folder/"_internal"
+    seed = runtime/"catalog"/"labnoc.sqlite"
+    return bundled_catalog.install(database, seed) if seed.is_file() else database
 
 
 def main():
@@ -322,7 +333,7 @@ def main():
         if len(sys.argv)>1:
             window.open_database(Path(sys.argv[1]))
         elif saved and Path(saved).is_file() and window.settings.value("installation") == str(app_folder().resolve()):
-            window.open_database(Path(saved))
+            window.open_database(initialize(saved=Path(saved)))
         else:
             window.open_database(initialize())
     window.guard(startup)

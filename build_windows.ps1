@@ -15,6 +15,8 @@ try {
     if ($LASTEXITCODE) { throw "Ошибка PyInstaller" }
     & $Python -m checks.prepare_windows_sample "$app\sample"
     if ($LASTEXITCODE) { throw "Ошибка подготовки примера" }
+    & $Python -m checks.prepare_windows_catalog "$PSScriptRoot\experiments" "$app\_internal\catalog"
+    if ($LASTEXITCODE) { throw "Ошибка сборки полного каталога SQLite/KMZ" }
     foreach ($entry in Get-ChildItem -LiteralPath $app -Recurse -Force) {
         if ($entry.Name -match '[^\x20-\x7E]') { throw "Недопустимое имя в поставке: $($entry.Name)" }
     }

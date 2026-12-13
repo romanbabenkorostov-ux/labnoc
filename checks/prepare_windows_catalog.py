@@ -1,0 +1,45 @@
+"""Подготовка каталога ЛабНОЦ для автономной поставки Windows."""
+import argparse
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from zipfile import ZipFile
+
+from labnoc import portable_html, workspace_pair as pairs
+
+
+def prepare(source, destination):
+    paths = sorted(p for p in source.glob("*.html") if p.name != "index.html")
+    required = {"labnoc-complete.html", "case-element-large25.html", "case-element-small25.html"}
+    if not required.issubset(p.name for p in paths):
+        raise ValueError(f"В каталоге {source} отсутствуют обязательные комплекты ЛабНОЦ")
+    destination.mkdir(parents=True, exist_ok=False)
+    database = destination / "labnoc.sqlite"
+    pairs.upgrade(database, pairs.HEAD)
+    # Сначала раскрываем комплекты, затем сверяем каждый файл каталога.
+    for path in [source/"labnoc-complete.html", *sorted(source.glob("case-*.html"))]:
+        portable_html.register_html(database, path)
+    with closing(sqlite3.connect(database)) as conn:
+        for path in paths:
+            raw = path.read_bytes()
+            uid = portable_html.read_package(raw)["id"]
+            found = conn.execute("SELECT content FROM html_package WHERE id=?", (uid,)).fetchone()
+            if found is None:
+                portable_html.register_html(database, path)
+            elif found[0] != raw:
+                raise ValueError(f"Расхождение с файлом {path.name}")
+    pairs.adopt(database)
+    with closing(sqlite3.connect(database)) as conn, ZipFile(database.with_suffix(".kmz")) as kmz:
+        count, = conn.execute("SELECT count(*) FROM html_package").fetchone()
+        figures = sum(name.startswith("images/") for name in kmz.namelist())
+        if not figures or kmz.testzip():
+            raise ValueError("Проверьте иллюстрации комплекта")
+        print(f"Исходных HTML: {len(paths)}, пакетов в базе: {count}, файлов иллюстраций: {figures}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    prepare(args.source, args.destination)

@@ -6,14 +6,45 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from PySide6.QtCore import QEventLoop,QSettings,QTimer
-from PySide6.QtWidgets import QApplication,QFileDialog
+from PySide6.QtWidgets import QApplication,QFileDialog,QPushButton,QTextBrowser
 from checks.desktop_smoke import export_experiment
-from labnoc.desktop import Desktop
+from labnoc.desktop import Desktop, initialize
+from labnoc.user_guide import CENTER
 from labnoc.portable_html import pack
 from labnoc.workspace_pair import discover
 
 
 class ExperimentWindow(unittest.TestCase):
+    def test_center_and_guide(self):
+        app = QApplication.instance() or QApplication(sys.argv[:1])
+        window = Desktop()
+        self.assertIn(CENTER, window.windowTitle())
+        button, = [b for b in window.findChildren(QPushButton) if b.text() == "Золотой путь и философия программы"]
+        opened = []
+
+        def inspect_dialog():
+            dialog = app.activeModalWidget()
+            opened.append(dialog.findChild(QTextBrowser).toPlainText())
+            dialog.accept()
+
+        QTimer.singleShot(0, inspect_dialog)
+        button.click()
+        self.assertEqual(len(opened), 1)
+        for label in ("Экспорт HTML", "Принять XLSX", "Объединить пару", "ODSES"):
+            self.assertIn(label, opened[0])
+        window.close()
+
+    def test_split_runtime(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = root / "runtime"
+            seed = runtime / "catalog" / "labnoc.sqlite"
+            seed.parent.mkdir(parents=True)
+            seed.touch()
+            with patch.object(sys, "frozen", True, create=True), patch.object(sys, "_MEIPASS", str(runtime), create=True), patch("labnoc.desktop.bundled_catalog.install") as install:
+                initialize(root / "work")
+                self.assertEqual(install.call_args.args[1], seed)
+
     def test_import_find_export(self):
         app=QApplication.instance() or QApplication(sys.argv[:1])
         with TemporaryDirectory() as tmp:
