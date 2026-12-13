@@ -13,7 +13,7 @@ from uuid import uuid4
 from openpyxl import load_workbook
 from sqlalchemy import text
 
-from . import assignment, design, work_profile
+from . import assignment, design, work_profile, measurement_book
 from .provenance import archive_writer, database
 from .work_order import RESULT_HEADERS, order_fields, planned_rows
 
@@ -84,6 +84,7 @@ def receive(path, source, previous=None):
             profile = work_profile.document(identifier, draft, snapshot,
                                             ((key, name, repeat) for key, (name, repeat) in keys.items()))
             work_profile.verify(book, profile)
+        measurement_book.verify_order(book, identifier, draft, snapshot, planned_rows(identifier, snapshot["work_plan"]))
         rows = validated_rows(book["Результаты"], keys)
         head = conn.exec_driver_sql("SELECT id,ordinal FROM order_return WHERE order_id=? ORDER BY ordinal DESC LIMIT 1",
                                     (identifier,)).first()

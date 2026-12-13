@@ -5,7 +5,9 @@ from contextlib import closing
 from html import escape
 from pathlib import Path
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.utils.cell import coordinate_from_string
+from .measurement_book import HEADERS, REACTION, create, validate
 
 from .elementary_profiles import thresholds, workbook24
 from .chart_check2025 import compare as compare_figures
@@ -22,6 +24,7 @@ def source(path):
 def write_group(directory, slug, title, groups, sources):
     members = []
     links = []
+    measurements = []
     for (condition, indicator), rows in groups.items():
         name = f"{slug}-{rows[0][0].lower()}.html"
         heading = f"{title} · {condition} · {indicator}"
@@ -31,17 +34,56 @@ def write_group(directory, slug, title, groups, sources):
             body += "<tr>" + "".join(f"<td>{escape(str(value))}</td>" for value in row) + "</tr>"
         body += "</table><h2>Источники</h2>" + "".join(
             f"<p>{escape(item['filename'])} · {item['sha256']}</p>" for item in sources)
+        # В ведомости 2025 года верхняя матрица содержит повторности,
+        # нижняя — опубликованные значения валового содержания.
+        repeats = slug in ("small25", "large25") and coordinate_from_string(rows[0][0])[1] < 23
+        for ordinal, (address, value, evidence) in enumerate(rows, 1):
+            if address.startswith(("Рисунок", "Таблица", "Абзац")):
+                kind = "опубликованное значение"
+            elif repeats:
+                kind = "повторность"
+            elif slug.startswith("sheet24-"):
+                kind = "агрегат"
+            elif slug.startswith("sheet26-"):
+                kind = "норматив"
+            else:
+                kind = "опубликованное значение"
+            measurements.append((name, condition, "См. условия и источник", indicator, kind,
+                                 ordinal if kind == "повторность" else None,
+                                 "среднее" if kind == "агрегат" else None, None, value, None, address + " · " + evidence))
         details = {"lab:condition": condition, "lab:indicator": indicator,
                    "lab:observations": [{"lab:address": address, "lab:value": value,
                                          "lab:evidence": evidence,
                                          "lab:role": ("publication" if address.startswith(("Рисунок", "Таблица", "Абзац"))
-                                                      else "replicate" if slug in ("small25", "large25")
-                                                      and len(rows) == 4 else "sourceValue")} for address, value, evidence in rows]}
+                                                      else "replicate" if repeats else "sourceValue")} for address, value, evidence in rows]}
         card = pack(body, name, heading, sources, [], elementary=details)
         digest = sha(card)
         members.append({"filename": name, "sha256": digest, "lab:kind": "card",
                         "lab:cardId": read_package(card)["id"]})
         links.append(f'<p><a download="{name}" data-member="{digest}" href="{uri(card, "text/html")}">{escape(heading)}</a></p>')
+    with closing(Workbook()) as workbook:
+        evidence = workbook.active
+        evidence.title = "Источники"
+        evidence.append(("Файл", "SHA-256"))
+        for item in sources:
+            evidence.append((item["filename"], item["sha256"]))
+        evidence.append(("Элемент", "Адрес", "Значение", "Основание"))
+        for rows in groups.values():
+            element = f"{slug}-{rows[0][0].lower()}.html"
+            for row in rows:
+                evidence.append((element, *row))
+        primary = create(workbook, title, (r[1] for r in measurements), (r[2] for r in measurements))
+        published = None
+        for row in measurements:
+            if row[10].startswith(("Рисунок", "Таблица")):
+                if published is None:
+                    published = workbook.create_sheet(REACTION + "-публикация")
+                    published.append((*HEADERS, "Источник / адрес"))
+                published.append(row)
+            else:
+                primary.append(row)
+        validate(workbook)
+        workbook.save(directory / f"case-element-{slug}.xlsx")
     filename = f"case-element-{slug}.html"
     body = f'<!doctype html><html lang="ru"><meta charset="utf-8"><body><h1>{escape(title)}</h1>'
     body += "<p>Выберите элементарный эксперимент для сохранения автономной карточки.</p>" + "".join(links)
@@ -104,7 +146,7 @@ def publish(inputs, directory):
         for slug, count in counts.items():
             name = f"case-element-{slug}.html"
             title = read_package((directory / name).read_bytes())["lab:title"]
-            links.append(f'<li><a href="{name}">{escape(title)}</a> · {count}</li>')
+            links.append(f'<li><a href="{name}">{escape(title)}</a> · {count} · <a href="case-element-{slug}.xlsx">Excel</a></li>')
         section = marker + "<h2>Элементарные эксперименты по таблицам</h2><ul>" + "".join(links) + "</ul></section>"
         if marker in html:
             start = html.index(marker)

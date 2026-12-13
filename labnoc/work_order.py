@@ -10,7 +10,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
-from . import assignment, design, work_profile
+from . import assignment, design, work_profile, measurement_book
 from .provenance import archive_writer
 
 
@@ -82,6 +82,7 @@ def issue(path, draft_id, revision, output):
         sheet.auto_filter.ref = sheet.dimensions
         if profile_version:
             work_profile.write(book, work_profile.document(identifier, draft, snapshot, planned_rows(identifier, plan)))
+        measurement_book.attach_order(book, identifier, draft, snapshot, planned_rows(identifier, plan))
         stream = BytesIO()
         book.save(stream)
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -75,6 +75,10 @@ def export(source, output):
             cell.fill = PatternFill("solid", fgColor="FFF0C2")
             cell.comment = Comment("\n".join(note for _, note in entries), "ПочваКонтроль")
         workbook.active = 0
+        from .measurement_book import attach_data
+        attach_data(workbook, title, (
+            (r["sheet"] + "!" + r["cell"], r["substance"], r["soil"], "Снижение ИПБС " + r["band"],
+             "норматив", None, None, None, r["raw"], r["unit"]) for r in result["records"]))
         parts[download_position] = workbook_link(workbook, "thresholds-3.3.xlsx")
     for sheet, records in groupby(result["records"], key=lambda r: r["sheet"]):
         parts.extend([f"<h2>{escape(sheet)}</h2><div class='scroll'><table><thead><tr>",

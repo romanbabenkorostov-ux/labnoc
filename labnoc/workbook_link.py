@@ -5,6 +5,8 @@ from io import BytesIO
 
 
 def workbook_link(workbook, filename):
+    from .measurement_book import validate
+    validate(workbook)
     stream = BytesIO()
     workbook.save(stream)
     payload = base64.b64encode(stream.getvalue()).decode("ascii")

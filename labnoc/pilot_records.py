@@ -39,4 +39,16 @@ def save_book(path, headers, rows):
                 cell.data_type = "s"
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
+    from .measurement_book import attach_data
+    values = []
+    for row in rows:
+        if headers[0] == "Металл":
+            metal, form, level, value, source, address, block, revision = row
+            values.append((f"{revision}/{source}!{address}", f"{metal} · {form} · {level}",
+                           "Чернозем обыкновенный", "ИПБС", "агрегат", None, "среднее", None, value, "%"))
+        elif headers[0] == "Рисунок":
+            figure, variant, indicator, series, value, source, address, digest = row
+            values.append((f"{digest}/{figure}/{series}/{indicator}/{address}", variant, "Указана в источнике",
+                           indicator, "опубликованное значение", None, None, None, value, None))
+    attach_data(book, "Выборка · " + headers[0], values)
     book.save(path)

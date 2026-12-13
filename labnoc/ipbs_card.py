@@ -96,6 +96,11 @@ def render(document, derived=None):
                     "calculated", "reported", "block", "row_num", "col_num")
             rows = [tuple(row[k] for k in keys) for row in derived["coefficients"]]
             append_table(workbook, parts, "Коэффициенты", headers, rows, "C")
+        from .measurement_book import attach_data
+        attach_data(workbook, TITLE, (
+            (f"{r[4]}!{r[5]}", " · ".join(str(v) for v in r[:3]), "Чернозем обыкновенный",
+             "ИПБС", "агрегат", None, "среднее", None, r[3], "% от контроля")
+            for r in list(workbook["Наблюдения"].values)[1:]))
         parts.extend([workbook_link(workbook, "ipbs-1.5.1.xlsx"), "</html>"])
     return "\n".join(parts)
 

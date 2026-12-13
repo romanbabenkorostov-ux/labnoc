@@ -52,6 +52,11 @@ def export_comparison(data, caption, block, member, digest):
         add_row(info, ("Состояние сверки", "Для установления расчётной редакции требуется журнал опыта."))
         info.column_dimensions["A"].width = 55
         info.column_dimensions["B"].width = 100
+        from .measurement_book import attach_data
+        attach_data(book, caption, (
+            (item["cell"], item["substance"] + " · " + item["level"], "Чернозем обыкновенный",
+             "Снижение ИПБС в тексте отчёта", "опубликованное значение", None, None, None,
+             item["report_reduction"], "% от контроля") for item in data["cu70_comparison"]))
         return workbook_link(book, "cu70-check.xlsx")
 
 

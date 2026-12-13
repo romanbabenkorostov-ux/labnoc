@@ -17,5 +17,10 @@ def write_copper_table(workbook, report, output):
                       row["cell"], row["workbook_percent"]])
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
+    from .measurement_book import attach_data
+    attach_data(book, "Cu 70 нм · блок 452", (
+        (row["cell"], row["substance"] + " · " + row["level"], "Чернозем обыкновенный",
+         "Снижение ИПБС", "опубликованное значение", None, None, None, row["report_reduction"],
+         "% от контроля") for row in result["cu70_comparison"]))
     book.save(output)
     book.close()

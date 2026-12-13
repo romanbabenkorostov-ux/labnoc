@@ -67,6 +67,22 @@ def excel_download(sheet, sections, title, slug, filename, digest, design):
                             data.column_dimensions[cell.column_letter].width,
                             min(52, max(18, len(str(cell.value)) + 2)))
         data.sheet_view.topLeftCell = f"{get_column_letter(sections[0][1])}1"
+        from .measurement_book import attach_data
+        records = []
+        for _, start, end, header, last in sections:
+            for n in range(header + 1, last + 1):
+                variant = sheet.cell(n, start).value
+                for c in range(start + 1, end + 1):
+                    indicator = sheet.cell(header, c).value
+                    if indicator == "№":
+                        continue
+                    cell = sheet.cell(n, c)
+                    repeat = (n - header - 1) % 3 + 1 if header == 2 else None
+                    records.append((f"{start}/{header}/{variant}/{indicator}", variant, "Не указана в ведомости",
+                                    indicator, "повторность" if repeat else "опубликованное значение",
+                                    repeat, None, None, cell.value, None))
+        attach_data(workbook, title, records,
+                    ((a["role"], a["full_name"]) for a in (design or {}).get("assignments", [])))
         return workbook_link(workbook, f"2025-{slug}.xlsx")
 
 

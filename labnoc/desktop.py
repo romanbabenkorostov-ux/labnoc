@@ -42,7 +42,7 @@ class Desktop(QWidget):
         for label, fn in (("Открыть базу", self.choose), ("Загрузить каталог HTML", self.load_catalog), ("Принять XLSX", self.receive),
                           ("Экспорт HTML", self.publish), ("Сохранить выборку XLSX", self.save),
                           ("Объединить пару", self.merge_pair), ("Версии", self.versions),
-                          ("Рисунки", self.view_picture), ("Добавить рисунок", self.picture), ("Проверить KMZ", self.map_file)):
+                          ("Проверить книгу", self.check_book), ("Рисунки", self.view_picture), ("Добавить рисунок", self.picture), ("Проверить KMZ", self.map_file)):
             if label == "Объединить пару":
                 actions=QHBoxLayout()
                 layout.addLayout(actions)
@@ -126,6 +126,13 @@ class Desktop(QWidget):
     def require_db(self):
         if not self.path:
             raise ValueError("Сначала откройте рабочую базу SQLite")
+
+    def check_book(self):
+        from labnoc.measurement_book import check_file
+        name, _ = QFileDialog.getOpenFileName(self, "Книга опыта", "", "Excel (*.xlsx *.xlsm *.xls)")
+        if name:
+            count = check_file(Path(name))
+            self.status.setText(f"Структура книги проверена · записей реакции: {count}")
 
     def receive(self):
         self.require_db()
@@ -274,6 +281,13 @@ def initialize(folder=None):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-workbook":
+        from labnoc.measurement_book import check_file
+        try:
+            check_file(Path(sys.argv[2]))
+        except (ValueError, OSError):
+            sys.exit(1)
+        return
     if sys.argv[1:2] == ["--init-workspace"]:
         try:
             folder=Path(sys.argv[2]) if len(sys.argv)==3 else app_folder()

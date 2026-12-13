@@ -85,6 +85,9 @@ def workbook(draft, output):
             cell.alignment = Alignment(wrap_text=True, vertical="top")
             sheet.row_dimensions[sheet.max_row].height = 30
         sheet["A1"].font = Font(bold=True)
+        from .measurement_book import create, validate
+        create(book, draft["id"], [], [draft["criteria"]["environment"]])
+        validate(book)
         stream = BytesIO()
         book.save(stream)
     output.parent.mkdir(parents=True, exist_ok=True)
