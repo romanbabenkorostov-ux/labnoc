@@ -19,7 +19,7 @@ from alembic import command
 from alembic.config import Config
 from .provenance import HERE, database
 
-HEAD = "0011_html_package"
+HEAD = "0013_experiment_links"
 FORMAT = "labnoc.pair/1"
 PREFIX = "_soilcontrol/"
 KML = b'<kml xmlns="http://www.opengis.net/kml/2.2"><Document/></kml>'
@@ -243,6 +243,8 @@ def adopt(path):
     with closing(connect(path,True)) as db:
         rev,paired=contract(db)
     if paired:
+        if rev != HEAD:
+            upgrade(path, HEAD)
         sync_embedded(path)
         return path
     old = artwork(kmz) if kmz.exists() else {"doc.kml":KML}

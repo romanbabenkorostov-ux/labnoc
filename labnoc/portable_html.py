@@ -136,6 +136,7 @@ def read_package(raw):
 
 
 def publish(directory, groups, books, reports, report25):
+    from .catalog_files import download_name
     files = [*books, *reports, report25]
     sources = {}
     for path in files:
@@ -178,7 +179,7 @@ def publish(directory, groups, books, reports, report25):
                 return 'href="#sources"'
             if addr in titles:
                 convert(addr)
-                return f'download="{escape(addr,quote=True)}" href="{uri(target.read_bytes(), "text/html")}"'
+                return f'download="{escape(download_name(addr),quote=True)}" href="{uri(target.read_bytes(), "text/html")}"'
             if not target.is_relative_to(directory.resolve()) or not target.is_file():
                 raise ValueError(f"Недоступное вложение {addr}")
             return f'{attr}="{uri(target.read_bytes(), mimetypes.guess_type(addr)[0] or "application/octet-stream")}"'
@@ -203,6 +204,8 @@ def publish(directory, groups, books, reports, report25):
                  f'<h1>{escape(heading)}</h1><p>Сохраните выбранную карточку или первоисточник по ссылке.</p>']
         members = []
         def attachment(name, label, data, mime, kind):
+            if kind == "card":
+                name = download_name(name)
             digest = sha(data)
             parts.append(f'<p><a download="{escape(name,quote=True)}" data-member="{digest}" href="{uri(data,mime)}">{escape(label)}</a></p>')
             member={"filename":name,"sha256":digest,"lab:kind":kind}
@@ -232,6 +235,8 @@ def register_html(database, path):
     doc = read_package(raw)
     with archive_writer(database) as db:
         def save(data, record):
+            from .experiment_identity import ensure
+            ensure(db.connection.driver_connection, record["lab:filename"], path.stem if record["id"] == doc["id"] else None)
             inserted = db.exec_driver_sql("INSERT INTO html_package(id,filename,manifest,content) VALUES (?,?,?,?) "
                                "ON CONFLICT(id) DO NOTHING",(record["id"],record["lab:filename"],
                                json_bytes(record).decode(),data))

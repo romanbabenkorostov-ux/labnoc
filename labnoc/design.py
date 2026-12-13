@@ -107,9 +107,27 @@ def register(db_path, form, author, reason, previous=None):
         snapshot["work_plan"] = dict(draft=required(plan, "draft"), method=required(plan, "method"),
                                      unit=required(plan, "unit"), variants=rows,
                                      approval=evidence(plan["approval"], form.parent))
+    if "protocol" in data:
+        from .design_reference import protocol
+        snapshot["protocol"]=protocol(data["protocol"], internal=True)
+    if "cooperation" in data:
+        from .cooperation import FIELDS
+        public = data["cooperation"]
+        if not isinstance(public,dict) or set(public)!=set(FIELDS) or not all(
+                isinstance(public[k],str) and public[k].strip() for k in ("entity","environment","description","basis")):
+            raise ValueError("Проверьте поля самостоятельного публичного описания дизайна")
+        if public["hypothesis"] is not None and not isinstance(public["hypothesis"],str):
+            raise ValueError("Гипотеза должна быть текстом")
+        if not isinstance(public["parameters"],list) or not public["parameters"] or not all(
+                isinstance(v,str) and v.strip() for v in public["parameters"]):
+            raise ValueError("Укажите перечень исследуемых параметров")
+        snapshot["cooperation"] = public
     body = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     identifier = hashlib.sha256(body.encode()).hexdigest()
     with archive_writer(db_path) as conn:
+        from .experiment_identity import ensure
+        if conn.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE name='experiment_identity'").first():
+            ensure(conn.connection.driver_connection,"design:"+experiment)
         if conn.exec_driver_sql("SELECT id FROM design_revision WHERE id=?", (identifier,)).first():
             return identifier
         head = conn.exec_driver_sql(
@@ -153,6 +171,8 @@ def export_files(snapshot):
                                     "dct:title": snapshot["project"]}
     if "hypothesis" in snapshot:
         document["urn:labnoc:design:hypothesis"] = snapshot["hypothesis"]
+    if "protocol" in snapshot:
+        document["urn:labnoc:design:protocol"]={"@value":snapshot["protocol"],"@type":"@json"}
     if snapshot["previous"]:
         document["prov:wasRevisionOf"] = {"id": "urn:sha256:" + snapshot["previous"]}
     for item in snapshot.get("files", []):

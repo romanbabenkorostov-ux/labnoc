@@ -72,7 +72,9 @@ def write_group(directory, slug, title, groups, sources):
         digest = sha(card)
         members.append({"filename": name, "sha256": digest, "lab:kind": "card",
                         "lab:cardId": read_package(card)["id"]})
-        links.append(f'<p><a download="{name}" data-member="{digest}" href="{uri(card, "text/html")}">{escape(heading)}</a></p>')
+        from .catalog_files import download_name
+        members[-1]["filename"] = download_name(name)
+        links.append(f'<p><a download="{download_name(name)}" data-member="{digest}" href="{uri(card, "text/html")}">{escape(heading)}</a></p>')
     with closing(Workbook()) as workbook:
         evidence = workbook.active
         evidence.title = "Источники"
@@ -164,6 +166,8 @@ def publish(inputs, directory):
             start = html.index(marker)
             html = html[:start] + html[html.index("</section>", start) + len("</section>"):]
         index.write_text(html.replace("</body>", section + "</body>"), "utf8")
+    from .catalog_files import finalize
+    finalize(directory)
     return counts
 
 

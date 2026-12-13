@@ -58,9 +58,12 @@ def entries(database):
 
 
 def import_directory(database, folder):
-    complete = folder/"labnoc-complete.html"
+    from .catalog_files import current_path
+    from .experiment_identity import catalog
+    complete = current_path(folder, "labnoc-complete.html")
     if complete.is_file():
-        paths = [complete,*sorted(folder.glob("case-*.html"))]
+        paths = [complete, *(p for a in catalog() if a.startswith("case-") and (p := current_path(folder, a)).is_file()),
+                 *sorted((folder / "history").glob("*/*.html"))]
     else:
         paths = [p for p in sorted(folder.glob("*.html")) if p.name!="index.html"]
     if not paths:

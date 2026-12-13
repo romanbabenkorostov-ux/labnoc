@@ -6,6 +6,8 @@ from io import BytesIO
 
 def workbook_link(workbook, filename):
     from .measurement_book import validate
+    from .catalog_files import download_name
+    filename = download_name(filename)
     validate(workbook)
     stream = BytesIO()
     workbook.save(stream)

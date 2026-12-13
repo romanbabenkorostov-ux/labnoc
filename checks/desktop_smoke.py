@@ -24,8 +24,9 @@ def run(window, directory, restart):
         window.query.setText("Cu")
         assert window.table.rowCount() == 6
         window.table.selectRow(0)
-        card = root / "report.html"
-        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(card), "")):
+        from labnoc.experiment_identity import catalog
+        card = root / (catalog()["ipbs.html"]["uuid"]+".html")
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(root)):
             window.publish()
         assert "data:application/vnd.openxmlformats" in card.read_text("utf8")
         with patch.object(QFileDialog, "getSaveFileName", return_value=(str(root / "selection.xlsx"), "")):
@@ -56,6 +57,11 @@ def export_experiment(window,database,query,filename,output):
     index,=matches
     uid=window.visible[index][-1]
     window.table.selectRow(index)
-    with patch.object(QFileDialog,"getSaveFileName",return_value=(str(output),"")):
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as tmp, patch.object(QFileDialog,"getExistingDirectory",return_value=tmp):
         window.publish()
+        artifact, = Path(tmp).glob("*.html")
+        from labnoc.experiment_identity import is_uuid7
+        assert is_uuid7(artifact.stem)
+        output.write_bytes(artifact.read_bytes())
     assert read_package(output.read_bytes())["id"]==uid

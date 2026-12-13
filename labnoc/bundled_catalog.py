@@ -19,6 +19,8 @@ def install(target, seed):
         db.execute("INSERT INTO main.html_package SELECT s.* FROM catalog.html_package s "
                    "WHERE NOT EXISTS (SELECT 1 FROM main.html_package t WHERE t.id=s.id)")
         db.execute("INSERT OR IGNORE INTO main.html_table_row SELECT * FROM catalog.html_table_row")
+        from .experiment_identity import synchronize
+        synchronize(db)
         additions = db.execute(
             "SELECT o.k,o.h,o.origin FROM catalog.pair_origin o "
             "JOIN catalog.pair_choice c USING(t,k) WHERE o.t='@media' AND NOT EXISTS "

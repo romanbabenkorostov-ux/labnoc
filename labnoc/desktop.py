@@ -8,7 +8,7 @@ import traceback
 
 from PySide6.QtCore import QSettings, QThread, Qt
 from PySide6.QtWidgets import (QApplication, QComboBox, QProgressDialog, QInputDialog, QFileDialog, QHBoxLayout, QLabel,
-                               QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
+                               QLineEdit, QMenuBar, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
 from labnoc import bundled_catalog, user_guide
@@ -38,6 +38,11 @@ class Desktop(QWidget):
         self.path = None
         self.rows = []
         layout = QVBoxLayout(self)
+        menu_bar = QMenuBar(self)
+        layout.setMenuBar(menu_bar)
+        exchange = menu_bar.addMenu("Обмен")
+        exchange.addAction("Экспорт научной рекламы в CHM…").triggered.connect(lambda: self.guard(self.cooperation_file))
+        exchange.addAction("Запрос другой лаборатории…").triggered.connect(lambda: self.guard(self.research_request))
         actions = QHBoxLayout()
         layout.addLayout(actions)
         for label, fn in (("Открыть базу", self.choose), ("Загрузить каталог HTML", self.load_catalog), ("Принять XLSX", self.receive),
@@ -92,7 +97,9 @@ class Desktop(QWidget):
             return
         if self.section.currentText()=="Опыты":
             self.headers=("Название","Вид","Файл","Редакция")
-            self.archive_entries=experiment_store.entries(self.path)
+            with closing(sqlite3.connect(self.path)) as db:
+                self.identities = dict(db.execute("SELECT alias,uuid FROM experiment_identity"))
+            self.archive_entries=[(row, text+" "+self.identities[row[2]]) for row,text in experiment_store.entries(self.path)]
             self.rows=[row for row,_ in self.archive_entries]
         elif self.section.currentText() in SECTIONS:
             self.headers, self.rows = records(self.path, self.section.currentText())
@@ -120,6 +127,8 @@ class Desktop(QWidget):
         self.table.setRowCount(len(self.visible))
         for i, row in enumerate(self.visible):
             for j, value in enumerate(row):
+                if self.section.currentText()=="Опыты" and j==2:
+                    value=self.identities[value]+".html"
                 self.table.setItem(i, j, QTableWidgetItem("" if value is None else str(value)))
         if self.section.currentText()=="Опыты":
             self.table.setColumnWidth(0,460)
@@ -187,6 +196,19 @@ class Desktop(QWidget):
         else:
             super().closeEvent(event)
 
+    def cooperation_file(self):
+        from labnoc import cooperation
+        self.require_db()
+        name,_=QFileDialog.getSaveFileName(self,"Научная реклама для кооперации","cooperation.chm","Справка Windows (*.chm)")
+        if name:
+            path=Path(name).with_suffix(".chm")
+            count=cooperation.export(self.path,path)
+            self.status.setText(f"Каталог для партнёров · {count} опытов · {path}")
+
+    def research_request(self):
+        from labnoc.request_dialog import show
+        show(self)
+
     def publish(self):
         self.require_db()
         i = self.table.currentRow()
@@ -194,17 +216,24 @@ class Desktop(QWidget):
             if i<0:
                 raise ValueError("Выберите опыт или карточку в результатах поиска")
             _,_,filename,uid=self.visible[i]
-            name,_=QFileDialog.getSaveFileName(self,"Экспорт выбранного опыта",Path(filename).name,"HTML (*.html)")
-            if name:
-                experiment_store.export_selected(self.path,uid,Path(name))
-                self.status.setText(f"Экспорт завершён · {name}")
+            folder=QFileDialog.getExistingDirectory(self,"Папка для HTML выбранной редакции")
+            if folder:
+                path=Path(folder)/(self.identities[filename]+".html")
+                if path.exists() and QMessageBox.question(self,"Замена выгрузки",f"Заменить {path.name}?") != QMessageBox.StandardButton.Yes:
+                    return
+                experiment_store.export_selected(self.path,uid,path)
+                self.status.setText(f"Экспорт завершён · {path}")
             return
         if self.section.currentText() != SECTIONS[0] or i < 0:
             raise ValueError("Выберите строку в разделе ИПБС 2024")
-        name, _ = QFileDialog.getSaveFileName(self, "Карточка редакции", "ipbs.html", "HTML (*.html)")
-        if name:
-            ipbs_card.export(self.path, self.visible[i][-1], Path(name))
-            self.status.setText(name)
+        from labnoc.experiment_identity import catalog
+        folder=QFileDialog.getExistingDirectory(self,"Папка для карточки ИПБС")
+        if folder:
+            path=Path(folder)/(catalog()["ipbs.html"]["uuid"]+".html")
+            if path.exists() and QMessageBox.question(self,"Замена выгрузки",f"Заменить {path.name}?") != QMessageBox.StandardButton.Yes:
+                return
+            ipbs_card.export(self.path, self.visible[i][-1], path)
+            self.status.setText(str(path))
 
     def save(self):
         self.require_db()
@@ -296,6 +325,10 @@ def initialize(folder=None, saved=None):
 
 
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--export-cooperation":
+        from labnoc import cooperation
+        cooperation.export(Path(sys.argv[2]), Path(sys.argv[3]))
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--check-workbook":
         from labnoc.measurement_book import check_file
         try:
