@@ -1,0 +1,88 @@
+"""Адреса таблиц, рисунков и формул разделов 2.2–2.4 отчёта 2025 года."""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+from . import report21
+from .elementary import source
+from .portable_html import sha
+from .report_index import WORD, text
+
+EXPECTED = {788: 6, 914: 16, 926: 16, 931: 16, 985: 5, 991: 2, 993: 10, 996: 10, 1001: 2, 1046: 36}
+QUESTIONS = {
+    788: "К какому уровню относятся общие границы соседних диапазонов?",
+    926: "Что означает величина после ± для площади и где исходные повторности?",
+    931: "Что означает величина после ± для параметров листа и где исходные повторности?",
+}
+
+
+def entries(body):
+    for block in EXPECTED:
+        caption_block = 990 if 991 <= block <= 1001 else block - 1
+        caption = text(body[caption_block - 1])
+        if block == 914:
+            caption += " " + text(body[914])
+        table = {"number": caption.split()[1], "caption": caption}
+        rows = [[value for value, width in row] for row in report21.grid(body[block - 1])]
+        header = rows[0]
+        group = ""
+        start = 2
+        if block == 926:
+            group = header[1]
+            header = rows[1]
+            start = 3
+        for n, row in enumerate(rows[start - 1:], start):
+            if len(row) == 1:
+                group, = row
+                continue
+            if 985 <= block <= 1001:
+                indicator, method, unit = row[-3:]
+                yield table, block, (n, len(row) - 1, "method", indicator, unit, "Методика", method, ())
+                continue
+            role = "reference" if block == 788 else "summary"
+            for col, value in enumerate(row[1:], 2):
+                notes = [QUESTIONS[block]] if block in QUESTIONS else []
+                if value.endswith("±"):
+                    notes.append("Какое значение должно следовать за ± в столбце потенциала, мВ?")
+                yield table, block, (n, col, role, row[0], group, header[col - 1], value, notes)
+
+
+def inventory(body, archive):
+    rels = ET.fromstring(archive.read("word/_rels/document.xml.rels"))
+    targets = {r.get("Id"): r.get("Target") for r in rels}
+    for block, element in enumerate(body[649:1084], 650):
+        if block in (720, 725, 733, 1005, 1010):
+            yield "Формула", block, block, text(element), "word/document.xml", None
+        for node in element.iter():
+            kind = node.tag.split("}")[-1]
+            if kind not in ("chart", "blip"):
+                continue
+            rid, = [v for k, v in node.attrib.items() if "relationships}" in k]
+            member = "word/" + targets[rid]
+            index = next(i for i in range(block, block + 3) if text(body[i - 1]).startswith("Рисунок"))
+            label = "Диаграмма" if kind == "chart" else "Изображение"
+            yield label, block, index, text(body[index - 1]), member, sha(archive.read(member))
+
+
+def publish(database, report, directory):
+    if source(report)["sha256"] != json.loads(report21.REGISTRY.read_text("utf8"))["sha256"]:
+        raise ValueError("Для этой редакции отчёта требуется повторная сверка")
+    with ZipFile(report) as archive:
+        body = ET.fromstring(archive.read("word/document.xml")).find(WORD + "body")
+        objects = list(inventory(body, archive))
+    records = list(entries(body))
+    if Counter(block for _, block, _ in records) != EXPECTED:
+        raise ValueError("Изменилось количество адресованных ячеек")
+    return report21.publish_records(database, report, directory, records,
+                                    "case-report-2025-sections-22-24.html",
+                                    "ЛабНОЦ 2025 · Разделы 2.3–2.4 · Таблицы", "Таблицы 2.3–2.4", objects)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("database", "report", "directory"):
+        parser.add_argument(key, type=Path)
+    print(publish(**vars(parser.parse_args())))

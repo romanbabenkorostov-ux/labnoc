@@ -4,10 +4,12 @@ from contextlib import closing
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+from xml.etree import ElementTree as ET
 
 from openpyxl import load_workbook
 
-from labnoc import report21, workspace_pair as pair
+from labnoc import report21, report2025, workspace_pair as pair
 from labnoc.portable_html import read_package, register_html
 
 
@@ -58,6 +60,34 @@ def verify(report, folder):
         assert "К · РП · Cu" in cards["report25-b380-r3-c3.html"]["lab:title"]
         assert "Справочные данные" in cards["report25-b412-r2-c2.html"]["lab:searchText"]
         print(sum(counts.values()), "адресов, повторный импорт проверен")
+        with ZipFile(report) as archive:
+            body = ET.fromstring(archive.read("word/document.xml")).find(report21.WORD + "body")
+            grids = {b: list(report21.grid(body[b - 1])) for b in report2025.EXPECTED}
+        page = report2025.publish(db, report, root / "remaining")
+        register_html(db, page)
+        with closing(pair.connect(db, True)) as conn, closing(load_workbook(page.with_suffix(".xlsx"))) as book:
+            assert conn.execute("SELECT count(*) FROM odses_review_question").fetchone() == (count + 4,)
+            address, = conn.execute("SELECT entity_id FROM odses_review_question WHERE question LIKE '%потенциала, мВ?'").fetchone()
+            assert address.count("(4)") == 12
+            objects = list(book.worksheets[1].values)[1:]
+            assert Counter(row[0] for row in objects) == {"Диаграмма": 17, "Изображение": 44, "Формула": 5}
+            assert len({row[2] for row in objects}) == 61
+            counts.clear()
+            expected_digest = pair.filehash(report)
+            for number, block, n, col, kind, variant, group, indicator, value, note, uid, digest in list(book.active.values)[1:]:
+                alias = f"report25-b{block}-r{n}-c{col}.html"
+                data, = conn.execute("SELECT content FROM html_package WHERE filename=?", (alias,)).fetchone()
+                card = read_package(data)
+                obs, = card["lab:elementaryExperiment"]["lab:observations"]
+                assert obs["lab:value"] == value == grids[block][n - 1][col - 1][0]
+                assert digest == expected_digest
+                if block == 1046 and col == 4:
+                    assert value.endswith("±") and note
+                if block == 926:
+                    assert group == "Площадь, мкм2"
+                counts[block] += 1
+            assert counts == report2025.EXPECTED
+            print(sum(counts.values()), "адресов и", len(objects), "объектов")
 
 
 if __name__ == "__main__":
