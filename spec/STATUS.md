@@ -197,3 +197,21 @@ python -m labnoc.archive2025 "опыты/ЛабНОЦ 2025 данные2026-10-2
 На рабочей Windows 10 x64 19045 ru-RU пройдены checks/verify_windows_package.ps1 для ZIP в папке с кириллицей и для обновления зарегистрированной установки 2026.12.13.4 на месте. Проверка учитывает имя HTML по UUIDv7. В каждом случае найдены шесть строк Cu, выгружены HTML и XLSX, приняты пять строк возврата, после перезапуска прочитаны база и KMZ. Дополнительно испытана изолированная установка без регистрации. Прогоны на чистых Windows 10/11 остаются открытыми.
 
 По решению владельца обе рабочие пары labnoc и odses41 заменены без копирования предыдущих баз. Начальное наполнение из штатного каталога, JSON и DOCX дало в каждой базе 19 паспортов, 522 наблюдения, 2 202 HTML-пакета, 61 открытый вопрос и один ответ. Старые редакции рабочих баз не переносились. Проверены integrity_check, foreign_key_check, хеш KMZ и выгрузка 2.4.3 через оба EXE. Из зарегистрированной установки выпущен cooperation.chm. Сверка 40 внешних точек пропущена.
+
+## Сборка Windows 2026.12.14.1
+
+P1-01 и P1-02 выполнены частично. Предварительная проверка четырёх листов показывает ошибки заполнения и сводку без изменения базы. В окне и XLSX воспроизводятся шесть видов записей, исходное значение, квалификатор, числовой предел, методика, адрес ячейки, ключ и квитанция. Пройдены 21 тест и оконный маршрут на рабочей Windows 10 с повторным запуском обеих упаковок. Временный пример охватывает подмену ключа и две редакции одной строки. В обеих рабочих базах подтверждены 522 наблюдения и 62 вопроса. Экспортированы карточка и CHM.
+
+```powershell
+python -m unittest checks.verify_odses_exchange checks.verify_order_return checks.verify_work_order checks.verify_archive_upgrade checks.verify_workspace_pair checks.verify_odses_profiles checks.verify_cca_observation checks.verify_measurement_book checks.verify_work_profile checks.verify_profile_exchange
+python -m checks.verify_cca_observation $ccaReference --sources опыты
+```
+
+Отдельный прогон с коммитом CCA 7d64b6e10685ca4c5a84d6c45b46c5debcf9869c подтвердил значение 22,5 и трассировку до Лист1!D3. Два приёма дали два измерения. Приёмник записал demo как unknown. Пункт P1-04 остаётся открытым, в том числе по экспертным решениям. Сверка 40 точек не выполнялась.
+
+Сборка build_windows.ps1 с параметром -BuildVersion 2026.12.14.1. Локальные файлы находятся в D:/labnoc-build-step6/windows-x64-2026.12.14.1/release. Проверены SHA-256 и checks/verify_windows_package.ps1.
+
+| Файл | SHA-256 |
+|---|---|
+| soilcontrol-setup-x64.exe | F930B3399FB3F162EC4B4A3AEE8392B121C9BA172782E757212081567E841CCB |
+| soilcontrol-portable-x64.zip | 1802616207B7DF7FFBBB032038BD2B822BDAF4F02B9AC36C18F6EDAFEF7C3754 |

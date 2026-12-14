@@ -7,6 +7,36 @@ from PySide6.QtWidgets import QFileDialog
 from openpyxl import load_workbook
 
 
+def check_preview(window, root):
+    from contextlib import closing
+    from PySide6.QtWidgets import QMessageBox
+    from labnoc import odses_exchange as exchange, odses_profiles as profiles, workspace_pair as pair
+
+    path = window.path
+    uid, _ = profiles.search(path, profiles.custom_profile("Доза", "Почва", None), "Фосфор")
+    with closing(pair.connect(path, True)) as db:
+        row, = [r for r in profiles.history(db)[1] if r[-1] == uid]
+    fields = exchange.draft(path, row)
+    fields.update(project="Тест", author="А", executor="Б", goal="Проверка",
+                  method="Метод 1", unit="мг/кг", plots=2, parallels=3)
+    output = exchange.issue(path, uid, fields, root)
+    with patch.object(QFileDialog, "getOpenFileName", return_value=(str(output), "")), \
+            patch.object(QMessageBox, "exec", autospec=True):
+        window.check_book()
+        assert "Замечаний — 7" in window.status.text()
+        with closing(load_workbook(output)) as book:
+            book[exchange.ENVIRONMENT]["C2"] = "Почва"
+            for n, value in enumerate((0, "следы", "<0,5", "<LOD", "<LOQ"), 2):
+                book[exchange.REACTION].cell(n, 4).value = value
+            book[exchange.REACTION]["E7"] = "Нет пробы"
+            book.save(output)
+        window.check_book()
+        assert "готова к приёму" in window.status.text()
+        window.receive()
+        assert window.section.currentText() == exchange.RETURNS
+        assert {r[11] for r in window.visible} == set(exchange.KINDS.values())
+
+
 def run(window, directory, restart):
     from labnoc.desktop import SECTIONS
     from labnoc.pilot_records import records
@@ -40,6 +70,7 @@ def run(window, directory, restart):
             window.receive()
         assert window.table.rowCount() == 5
         assert len(records(db, SECTIONS[1])[1]) == 128
+        check_preview(window, root)
     with patch.object(QFileDialog, "getOpenFileName", return_value=(str(root / "demo.kmz"), "")):
         window.map_file()
     assert "Архив карты доступен" in window.status.text()
