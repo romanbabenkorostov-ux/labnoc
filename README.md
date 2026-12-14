@@ -173,10 +173,12 @@
 ~~~powershell
 python -m pip install -r requirements.txt PySide6-Essentials==6.9.3 pyinstaller==6.22.3
 python -m labnoc.pilot_data D:/sources local/science-sample.sqlite --science-sample
-.\build_windows.ps1 -Python (Get-Command python).Source -Stage D:/soilbuild -BuildVersion 2026.12.14.17
+.\build_windows.ps1 -Python (Get-Command python).Source -Stage D:/soilbuild -BuildVersion 2026.12.14.18
 ~~~
 
-[Протокол локальной сборки 2026.12.14.17](spec/STATUS.md#сборка-windows-2026121417). Штатный каталог поставки содержит 622 HTML-пакета. Рабочие данные ODSES загружаются отдельно.
+[Как записать вывод и сохранить отчёт HTML](docs/acceptance.md#вывод-по-принятой-книге) для всей принятой книги ODSES. Откройте «Принять результаты» → «Уже в базе», выделите строку и нажмите «Вывод и отчёт…».
+
+[Протокол локальной сборки 2026.12.14.18](spec/STATUS.md#сборка-windows-2026121418). Штатный каталог поставки содержит 622 HTML-пакета. Рабочие данные ODSES загружаются отдельно.
 
 Артефакты и контрольные суммы находятся в `D:/soilbuild/release`. Проверку сборки на установленном или распакованном экземпляре выполняет `checks/verify_windows_package.ps1 -Application D:/soilapp -Work D:/soiltest`. Используйте новый каталог для каждого прогона. [Маршруты четырёх ролей и матрица П1–П14](docs/acceptance.md).
 

@@ -46,7 +46,9 @@ class Cooperation(unittest.TestCase):
             window.settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
             window.open_database(db)
             menu, = [menu for menu in window.findChildren(QMenu) if menu.title() == "Обмен"]
-            export, request = menu.actions()
+            actions = {action.text(): action for action in menu.actions()}
+            export = actions["Экспорт научной рекламы в CHM…"]
+            request = actions["Запрос другой лаборатории…"]
             output = root / "public.chm"
             with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")), \
                  patch.object(cooperation, "compile_catalog") as compiler:

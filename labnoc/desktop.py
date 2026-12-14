@@ -118,6 +118,10 @@ class Desktop(QWidget):
         self.review_button.hide()
         self.review_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.review(self)))
         search_actions.addWidget(self.review_button)
+        self.conclusion_button = QPushButton("Вывод и отчёт…")
+        self.conclusion_button.setObjectName("primary")
+        self.conclusion_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.conclusion(self)))
+        search_actions.addWidget(self.conclusion_button)
         self.receipt_button = QPushButton("Вся квитанция в JSON-LD…")
         self.receipt_button.setToolTip("Внутренний обмен. Включает все строки книги и основания решений экспертов.")
         self.receipt_button.hide()
@@ -302,7 +306,7 @@ class Desktop(QWidget):
             odses_profiles.SECTION: "Выберите вариант. Проверьте расчёт класса или сравните условия по выбранной ячейке.",
             odses_profiles.HISTORY: "Выберите совпадение или черновик. Затем нажмите «Задание по выбранной строке…».",
             odses_exchange.ORDERS: "Выберите задание и нажмите «Результаты задания». «Экспорт HTML» сохранит план с книгой Excel.",
-            odses_exchange.RETURNS: "Выберите строку и нажмите «Проверить строку…», чтобы сверить результат, условия и историю решений.",
+            odses_exchange.RETURNS: "Выберите строку. «Проверить строку…» открывает оценку измерения. «Вывод и отчёт…» относится ко всей книге.",
             "ODSES · Черновики методик": "Одна строка на источник. Сохраните выборку XLSX для согласования с автором.",
             "ODSES · Методики": "Найдите показатель и сверьте название, единицу и документ. Бланк доступен в «Описать методику».",
         }.get(section, "Введите часть названия или кода. Выборку можно сохранить в Excel.")
@@ -313,6 +317,7 @@ class Desktop(QWidget):
         self.trace_button.setText("Расчёт класса…" if section == odses_profiles.SECTION else "Связи и источники…")
         self.compare_button.setVisible(self.section.currentText() == odses_profiles.SECTION)
         self.review_button.setVisible(section == odses_exchange.RETURNS)
+        self.conclusion_button.setVisible(section == odses_exchange.RETURNS)
         self.receipt_button.setVisible(section == odses_exchange.RETURNS)
         self.issue_button.setVisible(self.section.currentText() == odses_profiles.HISTORY)
         if not self.path:

@@ -296,6 +296,71 @@ def check_preview(window, root):
     window.query.clear()
 
 
+def check_conclusion(window, root, restart=False):
+    from contextlib import closing
+    from PySide6.QtWidgets import (QComboBox, QDialog, QLineEdit, QMessageBox, QPlainTextEdit,
+                                   QPushButton, QTextBrowser)
+    from labnoc import odses_exchange as exchange
+    from labnoc.portable_html import read_package
+
+    issued, = root.glob("????????-????-????-????-????????????.xlsx")
+    target = root / "Вывод.html"
+    if restart:
+        window.browse(exchange.ORDERS)
+        window.query.setText(issued.stem)
+        window.table.selectRow(0)
+        window.show_results()
+    else:
+        with closing(load_workbook(issued)) as book:
+            for n in range(2, 5):
+                book[exchange.ENVIRONMENT].cell(n, 3).value = "Учебное условие"
+            for n in range(2, 9):
+                book[exchange.REACTION].cell(n, 4).value = n - 2
+            book[exchange.REACTION]["E9"] = "Нет пробы <пример>"
+            book.save(issued)
+        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(issued), "")), \
+                patch.object(QMessageBox, "exec", autospec=True), \
+                patch.object(QMessageBox, "clickedButton", lambda box: next(
+                    b for b in box.buttons() if b.text() == "Принять в базу")):
+            window.check_book(guided=True)
+    assert len(window.visible) == 8
+    assert window.visible[0][6] == 0 and window.visible[-1][6] is None
+    window.query.setText("!D2")
+    window.table.selectRow(0)
+    assert len(window.visible) == 1
+    digest = window.visible[0][-1]
+
+    def inspect(dialog):
+        def button(label):
+            return next(b for b in dialog.findChildren(QPushButton) if b.text() == label)
+
+        browser = dialog.findChild(QTextBrowser)
+        assert "Нет пробы <пример>" in browser.toPlainText()
+        if not restart:
+            outcome = dialog.findChild(QComboBox)
+            assert outcome.currentIndex() == -1
+            outcome.setCurrentText("недостаточно данных")
+            text = next(t for t in dialog.findChildren(QPlainTextEdit) if not t.isReadOnly())
+            text.setPlainText("Нужен повтор <контроль>")
+            assert not button("Записать вывод").isEnabled()
+            dialog.findChild(QLineEdit).setText("Учебный автор")
+            button("Записать вывод").click()
+            with patch.object(QFileDialog, "getSaveFileName", return_value=(str(target), "")):
+                button("Сохранить отчёт HTML…").click()
+        assert "Нужен повтор <контроль>" in browser.toPlainText()
+        assert "Учебный автор" in browser.toPlainText()
+        return QDialog.Rejected
+
+    with patch.object(QMessageBox, "warning") as warn, patch.object(QDialog, "exec", inspect):
+        window.conclusion_button.click()
+        warn.assert_not_called()
+    report = read_package(target.read_bytes())
+    assert report["sources"][0]["sha256"] == digest
+    assert "Пропуск" in report["lab:searchText"] and "Нет пробы" in report["lab:searchText"]
+    assert "Нужен повтор &lt;контроль&gt;" in target.read_text("utf8")
+    window.query.clear()
+
+
 def run(window, directory, restart):
     from labnoc.desktop import SECTIONS
     from labnoc.pilot_records import records
@@ -335,6 +400,7 @@ def run(window, directory, restart):
         assert window.table.rowCount() == 5
         assert len(records(db, SECTIONS[1])[1]) == 128
         check_preview(window, root)
+    check_conclusion(window, root / "Методики", restart)
     with patch.object(QFileDialog, "getOpenFileName", return_value=(str(root / "demo.kmz"), "")):
         window.map_file()
     assert "Архив карты доступен" in window.status.text()
