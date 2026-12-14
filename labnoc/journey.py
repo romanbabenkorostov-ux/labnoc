@@ -27,6 +27,9 @@ QPushButton:hover, QPushButton#answer:hover {background:#e5f2e7;border-color:#33
 QPushButton#primary:hover {background:#19725c}
 QWizard, QWizardPage {background:#f5f6ef;color:#173c34}
 QWizard QLabel {color:#173c34;font:11pt 'Segoe UI'}
+QComboBox#result_scope {font:11pt 'Segoe UI';color:#173c34;background:white;padding:6px;border:1px solid #8da49a;border-radius:6px}
+QComboBox#result_scope:focus {border:2px solid #196249}
+QCheckBox#pending {font:11pt 'Segoe UI';color:#173c34;padding:6px}
 QWizard QGroupBox {font:bold 10pt 'Segoe UI';color:#173c34}
 QWizard QRadioButton {font:10.5pt 'Segoe UI';color:#173c34;padding:2px 6px;border:2px solid transparent;border-radius:6px}
 QWizard QRadioButton:checked {background:#d9ecda;color:#114538;border-color:#196249}
@@ -143,7 +146,7 @@ def routes(w):
             ("У меня свой вопрос", "Указать показатель и условия. Если данных нет, останется черновик.", search),
             ("На предыдущем опыте", "Выбрать вариант и сравнить его с другими опытами.", open_section(profiles.SECTION)),
             ("Есть сохранённый поиск", "Продолжить работу с запросом или черновиком.", open_section(profiles.HISTORY)),
-            ("Задание уже выдано", "Найти план и выгрузить его вместе с книгой.", open_section(exchange.ORDERS))]),
+            ("Задание уже выдано", "Открыть результаты задания или сохранить план с книгой.", open_section(exchange.ORDERS))]),
         "results": ("Где сейчас результаты?", "Для возврата используйте базу, в которой выдали задание.", [
             ("В заполненном XLSX", "Сначала проверить. Для записи понадобится ваше подтверждение.", lambda: w.check_book(guided=True)),
             ("Уже в базе", "Открыть возвраты, сверить значения и решения эксперта.", open_section(exchange.RETURNS)),

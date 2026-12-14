@@ -458,6 +458,11 @@ def review(window):
         raise ValueError("Выберите одну строку возврата.")
     index = selected[0].row()
     row = dict(zip(window.headers, window.visible[index]))
+    with closing(pair.connect(window.path, True)) as db:
+        _, history = reviews.history(db, target=(row["Квитанция"], row["Ключ строки"]))
+    if (history[0][5] if history else 0) != row["Версия"]:
+        window.refresh()
+        raise ValueError("Решение изменилось. Список обновлён. Выберите строку заново.")
     try:
         reviews.require_expert()
     except PermissionError:
@@ -476,17 +481,19 @@ def review(window):
     result = "Пропуск" if raw is None else f'{raw} {row["Единица"]}'
     identity = f'{row["Показатель"]} — {result}\n{row["Вариант"]} · делянка {row["Делянка"]} · проба {row["Проба"]} · параллель {row["Параллель"]}'
     details = QPlainTextEdit()
-    details.setAccessibleName("Исходный результат и последнее решение")
+    details.setAccessibleName("Исходный результат и история решений")
     details.setReadOnly(True)
     details.setTabChangesFocus(True)
     lines = [identity, f'{row["Файл"]} · {row["Адрес"]}', "", f'Вид записи — {row["Вид записи"]}',
              f'Комментарий исполнителя — {row["Комментарий"] or "нет"}',
              f'Методика — {row["Методика"]}', f'План и факт — {row["План и факт"]}', ""]
-    if row["Версия"]:
-        lines += [f'Последнее решение · версия {row["Версия"]} · {row["Дата UTC"]} UTC',
-                  reviews.STATUSES[row["Статус значения"]], reviews.OUTCOMES[row["Итог проверки"]],
-                  f'Основание — {row["Основание"]}']
-    else:
+    for status_code, outcome_code, role, basis, stamp, version, *_ in history:
+        title = "Последнее решение" if version == row["Версия"] else "Ранее"
+        date = stamp[:19].replace("T", " ")
+        lines += [f"{title} · версия {version} · {date} UTC · {role}",
+                  f"{reviews.STATUSES[status_code]} · {reviews.OUTCOMES[outcome_code]}",
+                  f"Основание — {basis}", ""]
+    if not history:
         lines.append("Решения эксперта пока нет.")
     details.setPlainText("\n".join(lines))
     QVBoxLayout(source).addWidget(details)
