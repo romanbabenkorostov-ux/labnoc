@@ -34,6 +34,35 @@ class ExperimentWindow(unittest.TestCase):
             self.assertIn(label, opened[0])
         window.close()
 
+    def test_correction_keyboard(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QPlainTextEdit
+        from labnoc import odses_dialog
+
+        app = QApplication.instance() or QApplication(sys.argv[:1])
+        window = Desktop()
+        issues = [f"Реакция-эффекты!D{i} — нет результата" for i in range(2, 10)]
+        focus = []
+
+        def inspect():
+            dialog = app.activeModalWidget()
+            report = dialog.findChild(QPlainTextEdit)
+            focus.append(report.hasFocus())
+            QTest.keyClick(report, Qt.Key_Tab)
+            copy = app.focusWidget()
+            focus.append(isinstance(copy, QPushButton) and copy.text() == "Скопировать замечания")
+            if focus[-1]:
+                QTest.keyClick(copy, Qt.Key_Space)
+            QTest.keyClick(dialog, Qt.Key_Escape)
+
+        with patch.object(QApplication, "clipboard") as clipboard:
+            QTimer.singleShot(100, inspect)
+            self.assertFalse(odses_dialog.corrections(window, Path("Книга.xlsx"), issues))
+            self.assertEqual(focus, [True, True])
+            clipboard.return_value.setText.assert_called_once_with("\n\n".join(issues))
+        window.close()
+
     def test_keyboard_navigation(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

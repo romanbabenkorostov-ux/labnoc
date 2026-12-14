@@ -181,14 +181,21 @@ def verify(book, uid, plan, *, issues=None):
     return actual, results
 
 
+def order_id(book):
+    if PASSPORT not in book.sheetnames:
+        raise ValueError(f"Нет листа «{PASSPORT}». Восстановите его из выданной книги.")
+    return book[PASSPORT]["B1"].value
+
+
 def check(database, source):
     if source.suffix.lower() != ".xlsx":
         return None
-    with closing(load_workbook(source)) as book:
+    content = source.read_bytes()
+    with closing(load_workbook(BytesIO(content))) as book:
         if REACTION not in book.sheetnames:
             return None
         with closing(pair.connect(database, True)) as db:
-            uid = book[PASSPORT]["B1"].value
+            uid = order_id(book)
             record = db.execute("SELECT plan FROM odses_order WHERE id=?", (uid,)).fetchone()
             if not record:
                 raise ValueError("Неизвестный идентификатор задания ODSES")
@@ -196,7 +203,7 @@ def check(database, source):
             issues = []
             _, results = verify(book, uid, plan, issues=issues)
             counts = Counter(KINDS[describe_result(json.loads(row["value"]))["result:kind"]] for row in results)
-            return counts, issues
+            return counts, issues, pair.digest(content)
 
 
 def receive(database, source, *, expected_digest=None):
@@ -206,7 +213,7 @@ def receive(database, source, *, expected_digest=None):
     with closing(load_workbook(BytesIO(content))) as book:
         if REACTION not in book.sheetnames:
             return None
-        uid = book[PASSPORT]["B1"].value
+        uid = order_id(book)
         digest = pair.digest(content)
         with closing(pair.connect(database)) as db, db:
             db.execute("BEGIN IMMEDIATE")
