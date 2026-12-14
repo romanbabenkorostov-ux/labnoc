@@ -24,6 +24,11 @@ def insert_rows(db, batch, table, rows):
     name = "odses_" + table
     columns = {r[1]: r[2] for r in db.execute(f"PRAGMA table_info({name})") if r[1] != "batch"}
     for row in rows:
+        if table == "method_set_item":
+            flag = row.get("required", 0)
+            if type(flag) not in (int, bool) or flag not in (0, 1):
+                raise ValueError("Для required укажите 0 или 1")
+            row = dict(row, required=int(flag))
         for key, value in row.items():
             kind = columns.get(key)
             if not kind or (value is not None and not (
@@ -44,7 +49,8 @@ def load(db, raw, files):
         return 0
     data = json.loads(raw)
     seed = data["seed"]
-    if data["meta"]["odses_version_base"] != "4.1" or set(seed) != set(TABLES):
+    extra = {"method_set", "method_set_item"}
+    if data["meta"]["odses_version_base"] != "4.1" or set(seed) - extra != set(TABLES):
         raise ValueError("Ожидается комплект таблиц ODSES 4.1")
     generated = date.fromisoformat(data["meta"]["generated"])
     db.execute("INSERT INTO odses_package VALUES (?,?,?)", (batch, generated.isoformat(), raw))
@@ -66,6 +72,9 @@ def load(db, raw, files):
         if not is_uuid7(participant["id"]):
             raise ValueError("Неверный UUID участника")
     for table in TABLES:
+        if table == "experiment":
+            for optional in ("method_set", "method_set_item"):
+                insert_rows(db, batch, optional, seed.get(optional, []))
         insert_rows(db, batch, table, seed[table])
     db.executemany("INSERT INTO odses_identity VALUES (?,?,?)", identities)
     if batch == PILOT_DIGEST:
@@ -96,7 +105,10 @@ def import_package(database, package, sources, plan):
         if pair.contract(db) != (pair.HEAD, True):
             raise ValueError("Сначала обновите пару через workspace_pair.adopt")
         pair.recover(db, database.with_suffix(".kmz"))
-        return load(db, raw, files)
+        from .odses_profiles import register_questions
+        count = load(db, raw, files)
+        register_questions(db, pair.digest(raw))
+        return count
 
 
 if __name__ == "__main__":

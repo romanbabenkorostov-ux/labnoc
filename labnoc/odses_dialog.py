@@ -128,18 +128,24 @@ def trace(window):
     window.require_db()
     selected = window.table.selectionModel().selectedRows()
     if len(selected) != 1:
-        raise ValueError("Выберите одну строку опыта или результата.")
+        raise ValueError("Выберите одну строку.")
     row = window.visible[selected[0].row()]
-    code, note, pages = odses_trace.read(window.path, window.section.currentText(), row)
+    section = window.section.currentText()
+    if section == odses_profiles.SECTION:
+        heading, explanation, pages = odses_profiles.details(window.path, row[-1], row[-2])
+    else:
+        code, note, pages = odses_trace.read(window.path, section, row)
+        heading = f"Связи и источники · {code}"
+        explanation = (f"Опыт {code} · {note or 'Примечание об источнике отсутствует'}\n"
+                       "Показаны прямые связи из пакета. Пустая вкладка означает, что ссылки не указаны.")
     dialog = QDialog(window)
-    dialog.setWindowTitle(f"Связи и источники · {code}")
+    dialog.setWindowTitle(heading)
     dialog.resize(1140, 620)
     layout = QVBoxLayout(dialog)
     label = QLabel()
     label.setTextFormat(Qt.PlainText)
     label.setWordWrap(True)
-    label.setText(f"Опыт {code} · {note or 'Примечание об источнике отсутствует'}\n"
-                  "Показаны прямые связи из пакета. Пустая вкладка означает, что ссылки не указаны.")
+    label.setText(explanation)
     layout.addWidget(label)
     tabs = QTabWidget()
     layout.addWidget(tabs)
@@ -155,8 +161,10 @@ def trace(window):
         table.resizeColumnsToContents()
         table.resizeRowsToContents()
         tabs.addTab(table, f"{title} · {len(rows)}")
-    if not tabs.widget(0).rowCount():
-        tabs.setCurrentIndex(2)
+    for index in range(tabs.count()):
+        if tabs.widget(index).rowCount():
+            tabs.setCurrentIndex(index)
+            break
     save = QPushButton("Сохранить вкладку XLSX…")
     layout.addWidget(save)
 
