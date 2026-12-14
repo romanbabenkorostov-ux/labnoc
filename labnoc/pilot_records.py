@@ -5,11 +5,37 @@ from contextlib import closing
 
 from openpyxl import Workbook
 
-SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК")
+ODSES = {
+    "ODSES · Опыты": (
+        ("Код", "Название", "Цель", "Условия", "UUID", "Редакция"),
+        """SELECT e.code,e.title,e.purpose,e.conditions_text,i.uuid,e.batch
+           FROM odses_experiment e JOIN odses_identity i
+             ON i.batch=e.batch AND i.experiment_id=e.id ORDER BY e.code,e.batch"""),
+    "ODSES · Наблюдения": (
+        ("Код", "Вариант", "Показатель", "Значение", "Единица", "Ячейка", "Источник",
+         "Формула", "Делянка", "Требует проверки", "Редакция"),
+        """SELECT e.code,c.source_label,t.label_ru,o.value,o.unit,o.cell_ref,d.path,
+                  o.derived_formula,o.plot_id,o.needs_review,o.batch
+           FROM odses_observation o
+           JOIN odses_experiment e ON e.batch=o.batch AND e.id=o.experiment_id
+           JOIN odses_design_cell c ON c.batch=o.batch AND c.id=o.design_cell_id
+           JOIN odses_ontology_term t ON t.batch=o.batch AND t.id=o.response_term_id
+           LEFT JOIN odses_data_file d ON d.batch=o.batch AND d.id=o.data_file_id
+           ORDER BY e.code,c.variant_no,o.cell_ref"""),
+    "ODSES · Вопросы авторам": (
+        ("Код", "Адрес", "Вопрос", "Роль", "Состояние", "Ответ", "Редакция"),
+        """SELECT e.code,q.entity_id,q.question,q.addressee_role,q.status,q.answer,q.batch
+           FROM odses_review_question q LEFT JOIN odses_experiment e
+             ON e.batch=q.batch AND e.id=q.experiment_id ORDER BY e.code,q.id"""),
+}
+SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК", *ODSES)
 
 
 def records(path, section):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if section in ODSES:
+            headers, sql = ODSES[section]
+            return headers, list(db.execute(sql))
         if section == SECTIONS[0]:
             return ("Металл", "Форма", "Уровень", "ИПБС, %", "Лист", "Ячейка", "Блок Word", "Редакция"), list(
                 db.execute("SELECT metal,form,level,value,sheet,cell,block,revision FROM observation ORDER BY revision,row_num,col_num,component"))

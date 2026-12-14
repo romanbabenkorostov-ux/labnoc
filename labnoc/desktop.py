@@ -202,7 +202,26 @@ class Desktop(QWidget):
         name,_=QFileDialog.getSaveFileName(self,"Научная реклама для кооперации","cooperation.chm","Справка Windows (*.chm)")
         if name:
             path=Path(name).with_suffix(".chm")
-            count=cooperation.export(self.path,path)
+            records = cooperation.profiles(self.path)
+            if records:
+                from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit
+                dialog = QDialog(self)
+                dialog.setWindowTitle("Проверка научной рекламы перед выпуском")
+                layout = QVBoxLayout(dialog)
+                layout.addWidget(QLabel(f"Проверьте описания и отсутствие результатов. Опытов — {len(records)}."))
+                preview = QPlainTextEdit()
+                preview.setReadOnly(True)
+                preview.setPlainText(cooperation.payload(records).decode("utf8"))
+                layout.addWidget(preview)
+                buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+                buttons.button(QDialogButtonBox.Ok).setText("Подтвердить и выпустить CHM")
+                buttons.accepted.connect(dialog.accept)
+                buttons.rejected.connect(dialog.reject)
+                layout.addWidget(buttons)
+                dialog.resize(850, 600)
+                if dialog.exec() != QDialog.Accepted:
+                    return
+            count = cooperation.export(self.path, path, records=records)
             self.status.setText(f"Каталог для партнёров · {count} опытов · {path}")
 
     def research_request(self):
