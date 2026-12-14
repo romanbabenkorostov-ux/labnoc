@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from xml.etree import ElementTree as ET
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from labnoc import report21, report2025, workspace_pair as pair
 from labnoc.chart_check2025 import CHART
@@ -94,12 +94,17 @@ def verify(report, folder):
         report2025.publish(db, report, root / "charts-again", charts=True)
         with closing(pair.connect(db, True)) as conn, ZipFile(report) as archive, closing(
                 load_workbook(page.with_suffix(".xlsx"))) as book:
-            assert conn.execute("SELECT count(*) FROM odses_review_question").fetchone() == (count + 5,)
+            assert conn.execute("SELECT count(*) FROM odses_review_question").fetchone() == (count + 7,)
             address, = conn.execute("SELECT entity_id FROM odses_review_question WHERE question=?",
                                     (report2025.DUPLICATE,)).fetchone()
             assert "chart17.xml" in address and "chart18.xml" in address
             assert book.active.max_row == 73
             checked = Counter()
+            fixtures = {}
+            for name in ("2.1.xlsx", "2.3.xlsx"):
+                fixture = Workbook()
+                fixture.create_sheet("Sheet1")
+                fixtures[name] = fixture
             for row in list(book.active.values)[1:]:
                 number, block, idx, point = row[:4]
                 member, digest, name, mode, cell, unit, plus, minus = row[12:20]
@@ -116,7 +121,10 @@ def verify(report, folder):
                 assert obs["lab:role"] == "chart" and obs["lab:value"] == row[8]
                 assert member in obs["lab:address"] and cell in obs["lab:address"]
                 if mode == "External":
-                    assert not any(row[20:])
+                    assert row[20] is None and row[28] == "Книга не выбрана"
+                    assert row[28] in obs["lab:address"]
+                    for address, value in zip((cell, *row[21:24]), (row[8], row[5], plus, minus)):
+                        fixtures[name]["Sheet1"][address.split("!")[1]] = value
                     continue
                 checked[name] += 1
                 assert row[20] == report21.sha(archive.read("word/embeddings/" + name))
@@ -126,6 +134,34 @@ def verify(report, folder):
                 assert row[24:] == (row[8], row[5], plus, minus, "Совпадает")
             assert len(checked) == 4 and set(checked.values()) == {8}
             print("72 точки сверены с XML, 32 со встроенными книгами, повторный выпуск проверен")
+
+        paths = [root / name for name in fixtures]
+        assert report2025.external_books(paths)["2.1.xlsx"] == "Файл недоступен"
+        paths[0].write_bytes(b"broken")
+        assert report2025.external_books(paths)["2.1.xlsx"] == "Не удалось прочитать Sheet1"
+        for path in paths:
+            fixtures[path.name].save(path)
+            fixtures[path.name].close()
+        verified = report2025.publish(db, report, root / "verified", charts=True, books=paths)
+        with closing(load_workbook(verified.with_suffix(".xlsx"))) as book:
+            for row in list(book.active.values)[1:]:
+                assert row[28] == "Совпадает"
+                if row[15] == "External":
+                    assert row[20] == pair.filehash(root / row[14])
+        with closing(load_workbook(paths[0])) as book:
+            book["Sheet1"]["C19"] = 0
+            book["Sheet1"]["D19"] = None
+            book.save(paths[0])
+        partial = report2025.publish(db, report, root / "partial", charts=True, books=paths[:1])
+        with closing(load_workbook(partial.with_suffix(".xlsx"))) as book:
+            statuses = Counter(row[28] for row in list(book.active.values)[1:])
+            assert statuses == {"Совпадает": 63, "Расхождение": 1, "Книга не выбрана": 8}
+        with closing(pair.connect(db, True)) as conn:
+            assert conn.execute("SELECT count(*) FROM odses_review_question").fetchone() == (count + 8,)
+            address, note = conn.execute("SELECT entity_id,question FROM odses_review_question "
+                                         "WHERE question LIKE '%2.1.xlsx, Sheet1!C19%'").fetchone()
+            assert "ряд 0 · точка 0" in address and "книга 0" in note and "нет значения" in note
+        print("Проверены обе внешние книги на тестовых данных и частичный выпуск")
 
         data = {"Книга": "тест.xlsx", "Ячейка": "Лист!A2", "number": "2.3.13", "Часть DOCX": "test.xml"}
         notes = []

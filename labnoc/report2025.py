@@ -3,12 +3,13 @@ import argparse
 from collections import Counter
 from io import BytesIO
 import json
+import posixpath
 from pathlib import Path
 from xml.etree import ElementTree as ET
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from . import report21
-from .chart_check2025 import CHART, linked_book, linked_cells, points
+from .chart_check2025 import CHART, REL, linked_book, linked_cells, points
 from .elementary import source
 from .portable_html import sha
 from .report_index import WORD, text
@@ -72,20 +73,44 @@ def inventory(body, archive):
             yield label, block, index, text(body[index - 1]), member, sha(archive.read(member))
 
 
-def embedded_cells(archive, link):
-    """Четыре однолистные книги сверенного DOCX. Читаем v без преобразования в float."""
-    raw = archive.read("word/embeddings/" + link["name"])
+def workbook_cells(raw):
+    """Читаем Sheet1 по связи книги и сохраняем десятичные записи без float."""
     with ZipFile(BytesIO(raw)) as book:
-        sheet, = ET.fromstring(book.read("xl/workbook.xml")).findall(".//{*}sheet")
-        strings = ["".join(t.text or "" for t in item.findall(".//{*}t"))
-                   for item in ET.fromstring(book.read("xl/sharedStrings.xml"))]
+        sheets = ET.fromstring(book.read("xl/workbook.xml"))
+        sheet = sheets.find(".//{*}sheet[@name='Sheet1']")
+        if sheet is None:
+            raise ValueError("В книге отсутствует Sheet1")
+        links = ET.fromstring(book.read("xl/_rels/workbook.xml.rels"))
+        target, = [r.get("Target") for r in links if r.get("Id") == sheet.get(REL + "id")]
+        member = posixpath.join("xl", target).lstrip("/")
+        strings = []
+        if "xl/sharedStrings.xml" in book.namelist():
+            strings = ["".join(t.text or "" for t in item.findall(".//{*}t"))
+                       for item in ET.fromstring(book.read("xl/sharedStrings.xml"))]
         cells = {}
-        for cell in ET.fromstring(book.read("xl/worksheets/sheet1.xml")).findall(".//{*}c"):
+        for cell in ET.fromstring(book.read(member)).findall(".//{*}c"):
             value = cell.findtext("{*}v")
-            if value is not None:
-                key = sheet.get("name") + "!" + cell.get("r")
+            if cell.get("t") == "inlineStr":
+                value = "".join(t.text or "" for t in cell.findall(".//{*}t"))
+            if value:
+                key = "Sheet1!" + cell.get("r")
                 cells[key] = strings[int(value)] if cell.get("t") == "s" else value
     return sha(raw), cells
+
+
+def external_books(paths):
+    books = {}
+    for path in paths:
+        name = path.name.lower()
+        if name not in ("2.1.xlsx", "2.3.xlsx") or name in books:
+            raise ValueError("Выберите 2.1.xlsx и/или 2.3.xlsx по одному разу")
+        try:
+            books[name] = workbook_cells(path.read_bytes())
+        except OSError:
+            books[name] = "Файл недоступен"
+        except (BadZipFile, KeyError, ValueError, IndexError, ET.ParseError):
+            books[name] = "Не удалось прочитать Sheet1"
+    return books
 
 
 def compare_cells(data, cells, references, notes):
@@ -100,13 +125,16 @@ def compare_cells(data, cells, references, notes):
         notes.append(f"Какую запись использовать для {data['Книга']}, {data['Ячейка']}? " + ", ".join(differences))
 
 
-def chart_entries(objects, archive):
+def chart_entries(objects, archive, books):
     for kind, block, _, caption, member, digest in objects:
         if kind != "Диаграмма" or block < 856:
             continue
         root = ET.fromstring(archive.read(member))
         link = linked_book(archive, member, root)
-        embedded = embedded_cells(archive, link) if link["mode"] == "Internal" else None
+        if link["mode"] == "Internal":
+            book = workbook_cells(archive.read("word/embeddings/" + link["name"]))
+        else:
+            book = books.get(link["name"], "Книга не выбрана")
         number, indicator = caption.removeprefix("Рисунок ").split("–", 1)
         number = number.strip()
         axis, = root.iter(CHART + "title")
@@ -120,19 +148,23 @@ def chart_entries(objects, archive):
             plus, minus = points(bars, "plus"), points(bars, "minus")
             if not (categories.keys() == values.keys() == plus.keys() == minus.keys() == set(range(4))):
                 raise ValueError(f"Проверьте индексы точек {member}, ряд {idx}")
-            if embedded:
-                variants = linked_cells(series, 4, "cat")
-                upper = linked_cells(bars, 4, "plus")
-                lower = linked_cells(bars, 4, "minus")
+            variants = linked_cells(series, 4, "cat")
+            upper = linked_cells(bars, 4, "plus")
+            lower = linked_cells(bars, 4, "minus")
             for point, cell in enumerate(linked_cells(series, 4)):
                 data = {"number": number, "caption": caption, "Часть DOCX": member, "SHA-256 XML": digest,
                         "Книга": link["name"], "Связь": link["mode"], "Ячейка": cell,
                         "Ось": unit, "Планка +": plus[point], "Планка −": minus[point]}
                 notes = [DUPLICATE] if block in (856, 861) else []
-                if embedded:
-                    book_hash, cells = embedded
-                    data.update({"SHA-256 XLSX": book_hash, "Ячейка варианта": variants[point],
-                                 "Ячейка +": upper[point], "Ячейка −": lower[point]})
+                data.update({"SHA-256 XLSX": None, "Ячейка варианта": variants[point],
+                             "Ячейка +": upper[point], "Ячейка −": lower[point],
+                             "Значение XLSX": None, "Вариант XLSX": None,
+                             "Планка + XLSX": None, "Планка − XLSX": None})
+                if isinstance(book, str):
+                    data["Сверка"] = book
+                    notes.append(f"Где доступна исходная редакция {link['name']} с листом Sheet1 для сверки диаграмм?")
+                else:
+                    data["SHA-256 XLSX"], cells = book
                     compare_cells(data, cells, (
                         ("Значение", cell, values[point]), ("Вариант", variants[point], categories[point]),
                         ("Планка +", upper[point], plus[point]), ("Планка −", lower[point], minus[point])), notes)
@@ -140,14 +172,16 @@ def chart_entries(objects, archive):
                                     indicator.strip(), values[point], notes)
 
 
-def publish(database, report, directory, charts=False):
+def publish(database, report, directory, charts=False, books=()):
+    if books and not charts:
+        raise ValueError("Для сверки книг укажите --charts")
     if source(report)["sha256"] != json.loads(report21.REGISTRY.read_text("utf8"))["sha256"]:
         raise ValueError("Для этой редакции отчёта требуется повторная сверка")
     with ZipFile(report) as archive:
         body = ET.fromstring(archive.read("word/document.xml")).find(WORD + "body")
         objects = list(inventory(body, archive))
         if charts:
-            records = list(chart_entries(objects, archive))
+            records = list(chart_entries(objects, archive, external_books(books)))
             addresses = {(data["number"], row[0], row[1]) for data, _, row in records}
             expected = {(f"2.3.{n}", s, p) for n in range(12, 21) for s in range(2) for p in range(4)}
             if addresses != expected or len(records) != len(expected):
@@ -168,4 +202,6 @@ if __name__ == "__main__":
     for key in ("database", "report", "directory"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--charts", action="store_true", help="Выпустить точки рисунков 2.3.12–2.3.20")
+    parser.add_argument("--book", dest="books", action="append", type=Path, default=[],
+                        help="Путь к 2.1.xlsx или 2.3.xlsx. Повторите для второй книги.")
     print(publish(**vars(parser.parse_args())))
