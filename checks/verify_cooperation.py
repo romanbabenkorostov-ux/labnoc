@@ -50,6 +50,7 @@ class Cooperation(unittest.TestCase):
             output = root / "public.chm"
             with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")), \
                  patch.object(cooperation, "compile_catalog") as compiler:
+                QTimer.singleShot(0, lambda: app.activeModalWidget().accept())
                 export.trigger()
                 document = json.loads(compiler.call_args.args[0])
             self.assertEqual(document["experiments"], [record])
