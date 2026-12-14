@@ -74,6 +74,15 @@ def export(database, digest):
     return doc
 
 
+def save(database, digest, output):
+    data = json.dumps(export(database, digest), ensure_ascii=False, indent=2, allow_nan=False)
+    try:
+        with output.open("x", encoding="utf8") as stream:
+            stream.write(data + "\n")
+    except FileExistsError as exc:
+        raise ValueError("Файл уже существует. Выберите другое имя.") from exc
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database", type=Path)
@@ -81,9 +90,7 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     try:
-        data = json.dumps(export(args.database, args.receipt), ensure_ascii=False, indent=2, allow_nan=False)
-        with args.output.open("x", encoding="utf8") as stream:
-            stream.write(data + "\n")
+        save(args.database, args.receipt, args.output)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
 

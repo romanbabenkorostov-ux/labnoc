@@ -35,13 +35,15 @@ ODSES = {
            JOIN equipment_unit e ON e.id=a.unit_id JOIN equipment_use u ON u.affiliation_id=a.id
            JOIN equipment_set s ON s.id=u.set_id ORDER BY 1,2"""),
 }
-SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК", *ODSES, odses_profiles.SECTION, odses_profiles.HISTORY, odses_exchange.RETURNS, odses_review.HISTORY)
+SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК", *ODSES, odses_profiles.SECTION, odses_profiles.HISTORY, odses_exchange.ORDERS, odses_exchange.RETURNS, odses_review.HISTORY)
 
 
 def records(path, section):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         if section == odses_review.HISTORY:
             return odses_review.history(db)
+        if section == odses_exchange.ORDERS:
+            return odses_exchange.orders(db)
         if section == odses_exchange.RETURNS:
             return odses_exchange.receipts(db)
         if section == odses_profiles.SECTION:

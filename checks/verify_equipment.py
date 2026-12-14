@@ -74,6 +74,12 @@ class Equipment(unittest.TestCase):
             fields.update(project="Тест", author="А", executor="Б", goal="Проверка", method="Метод",
                           unit="мг/кг", plots=1, parallels=1, equipment_set=first)
             out = exchange.issue(path, search, fields, root)
+            orders = pilot_records.records(path, exchange.ORDERS)[1]
+            self.assertEqual(orders[0][-2:], (2, out.stem))
+            card = portable_html.read_package(exchange.order_card(path, out.stem))
+            self.assertEqual(card["sources"][0]["sha256"], pair.digest(out.read_bytes()))
+            for term in (a, b, "ЮФУ", "Партнёр", "2025-03-03", "2025-03-04"):
+                self.assertIn(term, card["lab:searchText"])
             with closing(load_workbook(out)) as book:
                 self.assertEqual(tuple(book.sheetnames), exchange.SHEETS)
                 sheet = book[exchange.PASSPORT]

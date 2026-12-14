@@ -19,7 +19,20 @@ def check_preview(window, root):
     fields = exchange.draft(path, row)
     fields.update(project="Тест", author="А", executor="Б", goal="Проверка",
                   method="Метод 1", unit="мг/кг", plots=2, parallels=3)
+    import base64
+    from labnoc.portable_html import read_package
+    fields["hypothesis"] = "Доза < 5 & эффект"
     output = exchange.issue(path, uid, fields, root)
+    window.section.setCurrentText(exchange.ORDERS)
+    assert window.receipt_button.isHidden()
+    window.table.selectRow(0)
+    folder = root / "Планы"
+    folder.mkdir()
+    with patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder)):
+        window.publish()
+    card = (folder / (output.stem + ".html")).read_bytes()
+    assert fields["hypothesis"] in read_package(card)["lab:searchText"]
+    assert base64.b64decode(card.split(b";base64,", 1)[1].split(b'"', 1)[0]) == output.read_bytes()
     with patch.object(QFileDialog, "getOpenFileName", return_value=(str(output), "")), \
             patch.object(QMessageBox, "exec", autospec=True):
         window.check_book()
@@ -35,6 +48,21 @@ def check_preview(window, root):
         window.receive()
         assert window.section.currentText() == exchange.RETURNS
         assert {r[11] for r in window.visible} == set(exchange.KINDS.values())
+    assert not window.receipt_button.isHidden()
+    window.query.setText("!D5")
+    assert len(window.visible) == 1
+    window.table.selectRow(0)
+    target = root / "Квитанция.jsonld"
+    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(target), "")), \
+            patch.object(QMessageBox, "warning") as warning:
+        window.receipt_button.click()
+        warning.assert_not_called()
+        doc = json.loads(target.read_bytes())
+        assert len(doc["observations"]) == 6
+        assert doc["sources"][0]["sha256"] == window.visible[0][-1]
+        window.receipt_button.click()
+        warning.assert_called_once()
+    window.query.clear()
 
 
 def run(window, directory, restart):

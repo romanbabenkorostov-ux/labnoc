@@ -247,3 +247,16 @@ python -m checks.verify_cca_observation $ccaReference --sources опыты
 Команда labnoc.odses_receipt работает из исходников, схема SQLite и установленная сборка 2026.12.14.4 не менялись. [Учебный возврат](receipt.example.jsonld) выпущен командой из временной базы. Проверены шесть видов значений, отказ перезаписи, JSON Schema, 118 утверждений RDF и соответствие терминов словарям receipt.ttl и provenance.ttl из локального профиля digital_shadow/.odses-order/odses. Полный двусторонний обмен ещё не проверен.
 
 Повтор проверки с RDFLib в окружении разработчика — `python -m unittest checks.verify_odses_exchange checks.verify_equipment checks.verify_order_return`. Семь тестов. Проверены две квитанции с одинаковыми ключами строк, две версии решения, даты приборов двух организаций и отказ при несовпадении SHA-256. Чистые стенды Windows остаются внешней зависимостью шага 6.
+
+## Сборка Windows 2026.12.14.5
+
+Добавлены [план опыта и выгрузка квитанции из окна](../docs/acceptance.md#план-и-возврат-odses). HTML содержит выданное задание XLSX. Байты вложения совпали с исходной книгой. В Qt проверены отмена, отказ при выборе двух разных квитанций и раздельная выгрузка двух редакций со значениями 0 и 42. При фильтре по одной строке выгружены все шесть записей выбранной книги. На повторную запись под тем же именем получено предупреждение.
+
+Пройдены 11 тестов командой `python -m unittest checks.verify_odses_exchange checks.verify_equipment checks.verify_order_return checks.verify_odses_profiles checks.verify_archive_upgrade checks.verify_work_order`. Сборка через build_windows.ps1 с параметром -BuildVersion 2026.12.14.5. В стартовом каталоге 622 HTML-пакета и 253 иллюстрации.
+
+На рабочей Windows 10 проверены ZIP и обе установки с перезапуском. Три учебных выгрузки проверены по receipt.schema.json. Обе рабочие пары прошли проверку SQLite, внешних ключей и контрольной суммы KMZ. В каждой 19 паспортов, 522 наблюдения, 1 454 прибора и 62 вопроса. Проверка чистых стендов Windows 10 и 11 остаётся открытой. Каталог выпуска D:/labnoc-build-step6/windows-x64-2026.12.14.5/release.
+
+| Файл | SHA-256 |
+|---|---|
+| soilcontrol-setup-x64.exe | 52A050E60CB990006AE69BBE076B87E3AEA602CA7B5908FB0321F104ED690361 |
+| soilcontrol-portable-x64.zip | 6BDEB2F5F4535F1E0755AF99A74DC792FDE70AB29FA2ED5F1711E3F978EADA47 |

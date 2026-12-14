@@ -80,6 +80,46 @@ def search(window):
         window.show_search(*odses_profiles.search(window.path, reference, indicator))
 
 
+def selected_id(window):
+    window.require_db()
+    selected = window.table.selectionModel().selectedRows()
+    ids = {window.visible[index.row()][-1] for index in selected}
+    if len(ids) != 1:
+        raise ValueError("Выберите строки одной квитанции или одного задания.")
+    return ids.pop()
+
+
+def export_receipt(window):
+    from . import odses_receipt
+    digest = selected_id(window)
+    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ValueError("Неверный номер квитанции")
+    name, _ = QFileDialog.getSaveFileName(window, "Вся квитанция для внутреннего обмена",
+                                          digest + ".jsonld", "JSON-LD (*.jsonld)",
+                                          options=QFileDialog.Option.DontConfirmOverwrite)
+    if name:
+        target = Path(name)
+        if target.suffix.lower() != ".jsonld":
+            target = Path(name + ".jsonld")
+        odses_receipt.save(window.path, digest, target)
+        window.status.setText(f"Выгружена вся квитанция · {target}")
+
+
+def export_plan(window):
+    from uuid import UUID
+    uid = str(UUID(selected_id(window)))
+    folder = QFileDialog.getExistingDirectory(window, "Папка для плана с исходным заданием XLSX")
+    if folder:
+        path = Path(folder) / (uid + ".html")
+        content = exchange.order_card(window.path, uid)
+        try:
+            with path.open("xb") as stream:
+                stream.write(content)
+        except FileExistsError as exc:
+            raise ValueError("План уже существует. Выберите другую папку.") from exc
+        window.status.setText(f"План опыта с заданием XLSX · {path}")
+
+
 def review(window):
     from . import odses_review as reviews
     from PySide6.QtCore import Qt
@@ -157,5 +197,9 @@ def issue(window):
             QMessageBox.warning(window, "Проверка задания", str(exc))
             initial = fields
             continue
-        window.status.setText(f"Задание сохранено · {path}")
+        window.query.clear()
+        window.section.setCurrentText(exchange.ORDERS)
+        window.query.setText(path.stem)
+        window.table.selectRow(0)
+        window.status.setText(f"Задание сохранено · {path}. Для плана с книгой нажмите «Экспорт HTML».")
         return

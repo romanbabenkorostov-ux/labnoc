@@ -19,6 +19,7 @@ ENVIRONMENT = "Среда-окружение"
 DESIGN = "Сущность-степени свободы"
 REACTION = "Реакция-эффекты"
 SHEETS = (PASSPORT, ENVIRONMENT, DESIGN, REACTION)
+ORDERS = "ODSES · Задания"
 RETURNS = "ODSES · Возвраты"
 FIELDS = {
     "project": "Проект", "author": "Постановщик", "executor": "Исполнитель",
@@ -216,6 +217,52 @@ def receive(database, source):
                        (digest, uid, datetime.now(timezone.utc).isoformat(), source.name, content,
                         pair.dumps(actual), pair.dumps(rows)))
     return digest
+
+
+def orders(db):
+    headers = ("Выдано UTC", "Проект", "Гипотеза", "Цель", "Условия", "Варианты", "Показатель",
+               "Методика", "Делянок на вариант", "Параллелей", "Приборов", "Задание")
+    rows = []
+    for uid, issued, raw in db.execute("SELECT id,issued,plan FROM odses_order ORDER BY issued DESC"):
+        plan = json.loads(raw)
+        rows.append((issued, plan["project"], plan["hypothesis"], plan["goal"], plan["environment"],
+                     plan["variants"], plan["indicator"], plan["method"], plan["plots"], plan["parallels"],
+                     len(plan.get("equipment", [])), uid))
+    return headers, rows
+
+
+def order_card(database, uid):
+    from base64 import b64encode
+    from html import escape
+    from .portable_html import pack
+
+    with closing(pair.connect(database, True)) as db:
+        record = db.execute("SELECT plan,workbook FROM odses_order WHERE id=?", (uid,)).fetchone()
+    if not record:
+        raise ValueError("Задание не найдено")
+    plan, content = json.loads(record[0]), record[1]
+    title = escape("План опыта · " + plan["project"])
+    body = ['<!doctype html><html lang="ru"><meta charset="utf-8">',
+            '<style>body{font:16px sans-serif;max-width:60em;margin:2em auto}th,td{text-align:left;'
+            'padding:.4em;vertical-align:top;white-space:pre-wrap;border-bottom:1px solid #ccc}</style>',
+            f'<title>{title}</title><body><h1>{title}</h1><p>Задание {escape(uid)}</p><table>']
+    for key, label in {**FIELDS, "plots": "Делянок на вариант", "parallels": "Параллелей на пробу"}.items():
+        if plan[key]:
+            body.append(f"<tr><th>{label}</th><td>{escape(str(plan[key]))}</td></tr>")
+    body.append("</table>")
+    if plan.get("equipment"):
+        body.append("<h2>Плановое оборудование</h2><table><tr><th>Прибор</th><th>Организация</th>"
+                    "<th>С</th><th>По</th><th>UUID</th></tr>")
+        for item in plan["equipment"]:
+            body.append("<tr>" + "".join(f"<td>{escape(item[i])}</td>" for i in (3, 4, 5, 6, 12)) + "</tr>")
+        body.append("</table>")
+    name = str(UUID(uid)) + ".xlsx"
+    digest = pair.digest(content)
+    body.append(f'<p><a download="{name}" href="data:application/vnd.openxmlformats-officedocument.'
+                f'spreadsheetml.sheet;base64,{b64encode(content).decode()}">Скачать задание XLSX</a></p>'
+                f'<p>SHA-256 · {digest}</p></body></html>')
+    source = {"type": "SourceFile", "id": "urn:sha256:" + digest, "filename": name, "sha256": digest}
+    return pack("".join(body), uid + ".html", "План опыта · " + plan["project"], [source], [])
 
 
 def receipts(db):
