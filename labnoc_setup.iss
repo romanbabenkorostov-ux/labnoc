@@ -15,6 +15,7 @@ UninstallDisplayIcon={app}\soilcontrol.exe
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 [Files]
+Source: "{#AppDir}\\field\\*"; DestDir: "{app}\\field"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#AppDir}\soilcontrol.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppDir}\soilcontrol.exe"; DestDir: "{code:HelperDir}"; DestName: "soilcontrol-init.exe"; Check: SplitRuntime; Flags: ignoreversion
 Source: "{#AppDir}\sample\*"; DestDir: "{app}\sample"; Flags: recursesubdirs createallsubdirs ignoreversion

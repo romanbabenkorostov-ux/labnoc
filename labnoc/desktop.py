@@ -48,6 +48,10 @@ class Desktop(QWidget):
         menu_bar = QMenuBar(self)
         layout.setMenuBar(menu_bar)
         files = menu_bar.addMenu("Данные")
+        field = app_folder() / "field" / "FieldLab.exe"
+        if field.is_file():
+            from PySide6.QtCore import QProcess
+            files.addAction("Полевые опыты…", lambda: QProcess.startDetached(str(field), []))
         for label, fn in (("Открыть базу…", self.choose), ("Загрузить каталог HTML…", self.load_catalog),
                           ("Объединить пару…", self.merge_pair), ("Версии", self.versions),
                           ("Рисунки", self.view_picture), ("Добавить рисунок…", self.picture),
