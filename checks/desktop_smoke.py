@@ -7,6 +7,43 @@ from PySide6.QtWidgets import QFileDialog
 from openpyxl import load_workbook
 
 
+def check_demo(window, root):
+    import base64
+    from contextlib import closing
+    from PySide6.QtCore import QUrl
+    from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton, QTextBrowser
+    from labnoc.pilot_records import ODSES
+
+    def inspect(dialog):
+        browser = dialog.findChild(QTextBrowser)
+        assert not browser.openLinks() and "Демоданные" in browser.toPlainText()
+        for ext in ("xlsx", "html"):
+            url = QUrl("demo:" + ext)
+            assert f'href="{url.toString()}"' in browser.toHtml()
+            target = root / ("Демо." + ext)
+            with patch.object(QFileDialog, "getSaveFileName", side_effect=[
+                    ("", ""), (str(target.with_suffix("")), ""), (str(target), "")]), \
+                    patch.object(QMessageBox, "warning") as warning:
+                browser.anchorClicked.emit(url)
+                assert not target.exists()
+                browser.anchorClicked.emit(url)
+                assert target.is_file()
+                browser.anchorClicked.emit(url)
+                warning.assert_called_once()
+        return QDialog.Accepted
+
+    with patch.object(QDialog, "exec", inspect):
+        next(b for b in window.findChildren(QPushButton) if b.text().startswith("Золотой путь")).click()
+    html = (root / "Демо.html").read_bytes()
+    assert "Демоданные" in html.decode()
+    assert base64.b64decode(html.split(b";base64,", 1)[1].split(b'"', 1)[0]) == (root / "Демо.xlsx").read_bytes()
+    with closing(load_workbook(root / "Демо.xlsx")) as book:
+        sheet = book["Справочник"]
+        assert tuple(c.value for c in sheet[3]) == ODSES["ODSES · Методики"][0]
+        assert sheet["H4"].value == "Демоданные" and sheet["G5"].value == "demo:2"
+        assert not any(c.value for c in sheet[7]) and book["Бланк"]["D4"].value is None
+
+
 def check_preview(window, root):
     from contextlib import closing
     from PySide6.QtWidgets import QMessageBox
@@ -77,6 +114,9 @@ def run(window, directory, restart):
         window.section.setCurrentText("Принятые результаты")
         assert window.table.rowCount() == 5
     else:
+        demo = root / "Методики"
+        demo.mkdir()
+        check_demo(window, demo)
         window.open_database(db)
         window.section.setCurrentText(SECTIONS[0])
         window.query.setText("Cu")
