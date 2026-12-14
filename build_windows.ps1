@@ -11,7 +11,7 @@ try {
     if (Test-Path $out) { throw "Для нового выпуска выберите отдельный каталог сборки: $Stage" }
     New-Item -ItemType Directory -Force $out | Out-Null
     $app = Join-Path $Stage 'dist\soilcontrol'
-    & $Python -m PyInstaller --onedir --windowed --name soilcontrol --noconfirm --paths . --exclude-module tkinter --distpath "$Stage\dist" --workpath "$Stage\work" --specpath $Stage --add-data "${PSScriptRoot}/labnoc/migrations:labnoc/migrations" --add-data "${PSScriptRoot}/labnoc/odses-context.jsonld:labnoc" --add-data "${PSScriptRoot}/labnoc/catalog-designs.json:labnoc" --add-data "${PSScriptRoot}/labnoc/kek-design.json:labnoc" --hidden-import sqlalchemy.dialects.sqlite --hidden-import alembic.ddl.sqlite labnoc/desktop.py
+    & $Python -m PyInstaller --onedir --windowed --name soilcontrol --noconfirm --paths . --exclude-module tkinter --distpath "$Stage\dist" --workpath "$Stage\work" --specpath $Stage --add-data "${PSScriptRoot}/labnoc/migrations:labnoc/migrations" --add-data "${PSScriptRoot}/labnoc/odses-context.jsonld:labnoc" --add-data "${PSScriptRoot}/labnoc/catalog-designs.json:labnoc" --add-data "${PSScriptRoot}/labnoc/kek-design.json:labnoc" --add-data "${PSScriptRoot}/spec/report-2025-section-2-1.json:spec" --hidden-import sqlalchemy.dialects.sqlite --hidden-import alembic.ddl.sqlite labnoc/desktop.py
     if ($LASTEXITCODE) { throw "Ошибка PyInstaller" }
     & $Python -m checks.prepare_windows_sample "$app\sample"
     if ($LASTEXITCODE) { throw "Ошибка подготовки примера" }

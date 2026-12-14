@@ -42,6 +42,7 @@ class Desktop(QWidget):
         layout.setMenuBar(menu_bar)
         exchange = menu_bar.addMenu("Обмен")
         exchange.addAction("Экспорт научной рекламы в CHM…").triggered.connect(lambda: self.guard(self.cooperation_file))
+        exchange.addAction("Диаграммы отчёта 2025 года…").triggered.connect(lambda: self.guard(self.publish_charts))
         exchange.addAction("Запрос другой лаборатории…").triggered.connect(lambda: self.guard(self.research_request))
         actions = QHBoxLayout()
         layout.addLayout(actions)
@@ -244,6 +245,41 @@ class Desktop(QWidget):
         else:
             super().closeEvent(event)
 
+    def publish_charts(self):
+        from datetime import datetime
+        from labnoc import report2025
+
+        self.require_db()
+        title = "Диаграммы отчёта 2025 года"
+        name, _ = QFileDialog.getOpenFileName(self, "Отчёт ЛабНОЦ за 2025 год", "", "Word (*.docx)")
+        if not name:
+            return
+        choices = ["Без внешних книг", "Выбрать 2.1.xlsx и/или 2.3.xlsx"]
+        choice, accepted = QInputDialog.getItem(self, title, "Сверка с внешними книгами", choices, 0, False)
+        if not accepted:
+            return
+        books = []
+        if choice == choices[1]:
+            books, _ = QFileDialog.getOpenFileNames(self, choices[1], str(Path(name).parent), "Excel (*.xlsx)")
+            if not books:
+                return
+        folder = QFileDialog.getExistingDirectory(self, "Где создать папку выпуска HTML и XLSX?")
+        if not folder:
+            return
+        directory = Path(folder) / datetime.now().strftime("charts-2025-%Y%m%d-%H%M%S-%f")
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            page = report2025.publish(self.path, Path(name), directory, charts=True, books=list(map(Path, books)))
+            if self.section.currentText() == "Опыты":
+                self.refresh()
+            else:
+                self.section.setCurrentText("Опыты")
+            self.query.setText(page.stem)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.status.setText(f"Каталог HTML и книга XLSX сохранены в {directory}")
+        QMessageBox.information(self, title, f"Выпущены 72 точки. Результаты сверки см. в столбце AC книги XLSX.\n{directory}")
+
     def cooperation_file(self):
         from labnoc import cooperation
         self.require_db()
@@ -419,6 +455,10 @@ def main():
         window.show()
         app.processEvents()
         run(window, sys.argv[2], sys.argv[1] == "--verify-restart")
+        return
+    if len(sys.argv) == 4 and sys.argv[1] == "--verify-charts":
+        from checks.desktop_smoke import verify_charts
+        verify_charts(window, Path(sys.argv[2]), Path(sys.argv[3]))
         return
     if len(sys.argv)==6 and sys.argv[1]=="--verify-experiment":
         from checks.desktop_smoke import export_experiment

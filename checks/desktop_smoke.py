@@ -47,6 +47,70 @@ def run(window, directory, restart):
     (root / ("restart.json" if restart else "check.json")).write_text(
         json.dumps({"database": str(db), "received_rows": 5, "kmz": True}, ensure_ascii=False), "utf8")
 
+def verify_charts(window, report, folder):
+    from contextlib import closing
+    from tempfile import TemporaryDirectory
+    from PySide6.QtCore import QSettings
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+    from openpyxl import Workbook
+    from labnoc import workspace_pair as pair
+
+    with TemporaryDirectory(dir=folder) as tmp:
+        root = Path(tmp)
+        window.settings = QSettings(str(root / "test.ini"), QSettings.Format.IniFormat)
+        database = pair.discover(root)
+        window.open_database(database)
+        action, = [a for a in window.findChildren(QAction) if a.text().startswith("Диаграммы отчёта")]
+        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(report), "")), \
+                patch.object(QInputDialog, "getItem") as choice, \
+                patch.object(QFileDialog, "getOpenFileNames", return_value=([], "")) as books, \
+                patch.object(QFileDialog, "getExistingDirectory", return_value="") as destination, \
+                patch.object(QMessageBox, "information") as done, patch.object(QMessageBox, "warning") as warn:
+            choice.return_value = ("", False)
+            action.trigger()
+            options = choice.call_args.args[3]
+            choice.return_value = (options[1], True)
+            action.trigger()
+            books.assert_called_once()
+            destination.assert_not_called()
+            choice.return_value = (options[0], True)
+            action.trigger()
+            destination.assert_called_once()
+            assert not list(root.glob("charts-*"))
+            with closing(pair.connect(database, True)) as conn:
+                assert conn.execute("SELECT count(*) FROM html_package").fetchone() == (0,)
+            destination.return_value = str(root)
+            action.trigger()
+            warn.assert_not_called()
+            done.assert_called_once()
+            page, = root.glob("charts-*/*.html")
+            assert window.query.text() == page.stem and window.visible
+            with closing(load_workbook(page.with_suffix(".xlsx"))) as book:
+                rows = list(book.active.values)[1:]
+                assert sum(r[28] == "Книга не выбрана" for r in rows) == 40
+            paths = []
+            for name in ("2.1.xlsx", "2.3.xlsx"):
+                path = root / name
+                with closing(Workbook()) as fixture:
+                    fixture.active.title = "Sheet1"
+                    for row in rows:
+                        if row[14] == name:
+                            for address, value in zip((row[16], *row[21:24]), (row[8], row[5], row[18], row[19])):
+                                fixture.active[address.split("!")[1]] = value
+                    fixture.save(path)
+                paths.append(str(path))
+            books.return_value = (paths, "")
+            choice.return_value = (options[1], True)
+            action.trigger()
+            warn.assert_not_called()
+            assert done.call_count == 2
+            updated, = set(root.glob("charts-*/*.xlsx")) - {page.with_suffix(".xlsx")}
+            with closing(load_workbook(updated)) as book:
+                assert [r[28] for r in list(book.active.values)[1:]] == ["Совпадает"] * 72
+            window.settings.sync()
+
+
 def export_experiment(window,database,query,filename,output):
     from labnoc.portable_html import read_package
     window.open_database(database)
