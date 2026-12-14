@@ -31,11 +31,19 @@ class Exchange(unittest.TestCase):
                           method="Метод 1", unit="мг/кг", plots=3, parallels=3)
             output = exchange.issue(path, uid, fields, root)
             before = path.read_bytes()
-            counts, issues = exchange.check(path, output)
+            counts, issues, initial_digest = exchange.check(path, output)
+            self.assertEqual(initial_digest, pair.filehash(output))
             self.assertFalse(counts)
             self.assertEqual(len(issues), 10)
             self.assertIn("Среда-окружение!C2", issues[0])
             self.assertIn("Реакция-эффекты!D10", issues[-1])
+            broken = root / "Без паспорта.xlsx"
+            with closing(load_workbook(output)) as book:
+                del book[exchange.PASSPORT]
+                book.save(broken)
+            for action in (exchange.check, exchange.receive):
+                with self.assertRaisesRegex(ValueError, "Нет листа «Паспорт и роли»"):
+                    action(path, broken)
             self.assertEqual(path.read_bytes(), before)
             with self.assertRaises(ValueError):
                 exchange.receive(path, output)
@@ -53,7 +61,10 @@ class Exchange(unittest.TestCase):
                     sheet.cell(n, 4).value = value
                 sheet["E7"] = "Нет пробы"
                 book.save(output)
-                counts, issues = exchange.check(path, output)
+                counts, issues, checked_digest = exchange.check(path, output)
+                with self.assertRaisesRegex(ValueError, "изменилась"):
+                    exchange.receive(path, output, expected_digest=initial_digest)
+                self.assertEqual(checked_digest, pair.filehash(output))
                 self.assertEqual(issues, [])
                 self.assertEqual(counts, {"Число": 4, "Верхняя граница": 1, "Ниже LOD": 1,
                                           "Ниже LOQ": 1, "Текст": 1, "Пропуск": 1})

@@ -5,6 +5,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 import traceback
+from zipfile import BadZipFile
 
 from PySide6.QtCore import QSettings, QThread, Qt
 from PySide6.QtWidgets import (QApplication, QComboBox, QProgressDialog, QInputDialog, QFileDialog, QHBoxLayout, QLabel,
@@ -327,16 +328,29 @@ class Desktop(QWidget):
             self.require_db()
         from labnoc.measurement_book import check_file
         name, _ = QFileDialog.getOpenFileName(self, "Книга опыта", "", "Excel (*.xlsx *.xlsm *.xls)")
-        if name:
-            fingerprint = pairs.filehash(Path(name)) if guided else None
-            preview = odses_exchange.check(self.path, Path(name)) if self.path else None
+        while name:
+            try:
+                preview = odses_exchange.check(self.path, Path(name)) if self.path else None
+            except (ValueError, OSError, BadZipFile) as exc:
+                if isinstance(exc, BadZipFile):
+                    exc = ValueError("Не удалось прочитать книгу. Сохраните её в формате XLSX.")
+                if not guided:
+                    raise exc
+                if odses_dialog.corrections(self, Path(name), [str(exc)]):
+                    continue
+                return
             if preview is not None:
-                counts, issues = preview
+                counts, issues, fingerprint = preview
+                if guided and issues:
+                    if odses_dialog.corrections(self, Path(name), issues):
+                        continue
+                    return
                 status = f"Замечаний — {len(issues)}" if issues else "Книга готова к приёму"
                 summary = " · ".join(f"{kind} — {n}" for kind, n in counts.items())
                 self.status.setText(f"{status} · Записи в базу не было")
                 message = QMessageBox(self)
                 message.setWindowTitle("Проверка возврата ODSES 4.1")
+                message.setTextFormat(Qt.TextFormat.PlainText)
                 message.setText(status)
                 message.setInformativeText("\n".join(filter(None, [summary, *issues[:5]])))
                 if len(issues) > 5:
@@ -356,6 +370,7 @@ class Desktop(QWidget):
                 raise ValueError("Нужна четырёхлистовая книга ODSES. Для задания с листом «Результаты» выберите соответствующий пункт.")
             count = check_file(Path(name))
             self.status.setText(f"Структура книги проверена · записей реакции: {count}")
+            return
 
     def receive_legacy(self):
         self.require_db()

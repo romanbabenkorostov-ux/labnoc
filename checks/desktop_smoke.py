@@ -225,12 +225,31 @@ def check_preview(window, root):
             patch.object(QMessageBox, "exec", autospec=True):
         window.check_book()
         assert "Замечаний — 7" in window.status.text()
-        with closing(load_workbook(output)) as book:
-            book[exchange.ENVIRONMENT]["C2"] = "Почва"
-            for n, value in enumerate((0, "следы", "<0,5", "<LOD", "<LOQ"), 2):
-                book[exchange.REACTION].cell(n, 4).value = value
-            book[exchange.REACTION]["E7"] = "Нет пробы"
-            book.save(output)
+        from PySide6.QtWidgets import QDialog, QPlainTextEdit, QPushButton
+
+        def correct(dialog):
+            report = dialog.findChild(QPlainTextEdit)
+            assert report.isReadOnly() and report.tabChangesFocus()
+            assert "Среда-окружение!C2" in report.toPlainText()
+            assert "Реакция-эффекты!D7" in report.toPlainText()
+            with closing(load_workbook(output)) as book:
+                book[exchange.ENVIRONMENT]["C2"] = "Почва"
+                for n, value in enumerate((0, "следы", "<0,5", "<LOD", "<LOQ"), 2):
+                    book[exchange.REACTION].cell(n, 4).value = value
+                book[exchange.REACTION]["E7"] = "Нет пробы"
+                book.save(output)
+            next(b for b in dialog.findChildren(QPushButton) if b.text() == "Проверить снова").click()
+            return dialog.result()
+
+        with patch.object(QDialog, "exec", return_value=QDialog.Rejected):
+            window.check_book(guided=True)
+        assert window.section.currentText() == exchange.ORDERS
+        with patch.object(QDialog, "exec", correct), patch.object(
+                QFileDialog, "getOpenFileName", return_value=(str(output), "")) as pick:
+            window.check_book(guided=True)
+            pick.assert_called_once()
+        assert "готова к приёму" in window.status.text()
+        assert window.section.currentText() == exchange.ORDERS
         window.check_book()
         assert "готова к приёму" in window.status.text()
         window.check_book(guided=True)

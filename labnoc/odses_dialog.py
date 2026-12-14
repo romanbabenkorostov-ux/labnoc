@@ -8,6 +8,53 @@ from PySide6.QtWidgets import (QLabel, QPushButton, QComboBox, QDialog, QDialogB
 from . import odses_exchange as exchange, odses_profiles
 
 
+def corrections(window, path, issues):
+    from PySide6.QtWidgets import QApplication, QHBoxLayout, QVBoxLayout
+
+    dialog = QDialog(window)
+    dialog.setWindowTitle("Что исправить в книге?")
+    dialog.resize(740, 410)
+    layout = QVBoxLayout(dialog)
+    status = f"Замечаний — {len(issues)} · Записи в базу не было"
+    window.status.setText(status)
+    layout.addWidget(QLabel(status))
+    location = QLabel()
+    location.setTextFormat(Qt.TextFormat.PlainText)
+    location.setText(str(path))
+    location.setWordWrap(True)
+    location.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    layout.addWidget(location)
+    report = QPlainTextEdit()
+    report.setAccessibleName("Все замечания к книге")
+    report.setReadOnly(True)
+    report.setTabChangesFocus(True)
+    report.setPlainText("\n\n".join(issues))
+    layout.addWidget(report)
+    hint = QLabel("Исправьте книгу в Excel, сохраните её под тем же именем и проверьте снова.")
+    hint.setWordWrap(True)
+    layout.addWidget(hint)
+    actions = QHBoxLayout()
+    layout.addLayout(actions)
+    copy = QPushButton("Скопировать замечания")
+    actions.addWidget(copy)
+
+    def copy_report():
+        QApplication.clipboard().setText(report.toPlainText())
+        hint.setText("Замечания скопированы. Сохраните исправления в Excel и проверьте книгу снова.")
+
+    copy.clicked.connect(copy_report)
+    actions.addStretch()
+    cancel = QPushButton("Вернуться")
+    cancel.clicked.connect(dialog.reject)
+    actions.addWidget(cancel)
+    retry = QPushButton("Проверить снова")
+    retry.setObjectName("primary")
+    retry.clicked.connect(dialog.accept)
+    actions.addWidget(retry)
+    report.setFocus()
+    return dialog.exec() == QDialog.Accepted
+
+
 def condition(parent, field, planning):
     dialog = QDialog(parent)
     dialog.setWindowTitle("Условия опыта")
