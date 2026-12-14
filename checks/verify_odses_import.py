@@ -67,6 +67,18 @@ def verify(package, sources, plan):
             assert not db.execute("SELECT 1 FROM odses_package").fetchone()
         assert odses_import.import_package(first, package, sources, plan) == 1940
         assert odses_import.import_package(first, package, sources, plan) == 0
+        changed = Path(tmp) / plan.name
+        changed.write_bytes(b"changed")
+        try:
+            odses_import.import_package(first, package, sources, changed)
+        except ValueError as exc:
+            assert changed.name in str(exc)
+        else:
+            raise AssertionError("Принят изменённый источник при повторной загрузке")
+        with closing(pair.connect(first, True)) as db:
+            assert db.execute("SELECT checksum_sha256 FROM odses_data_file WHERE batch=? AND id='df:plan3y'",
+                              (pair.digest(raw),)).fetchone()[0] == pair.filehash(plan)
+        assert odses_import.import_package(first, package, sources, plan) == 0
         assert pair.merge(second, first) > 0
         assert pair.merge(second, first) == 0
         with closing(pair.connect(second, True)) as db:

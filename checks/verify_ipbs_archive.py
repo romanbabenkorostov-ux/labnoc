@@ -8,6 +8,7 @@ from contextlib import closing
 from rdflib import Graph,Namespace,RDF,URIRef
 from openpyxl import load_workbook
 from jsonschema import validate
+from sqlalchemy.exc import IntegrityError
 from labnoc.inventory import WORD,write_json
 from labnoc.provenance import register,export_revision
 from labnoc import ratios, ipbs_card, search
@@ -69,6 +70,25 @@ def verify_ratio_history(db, first, second, report, changed_book, changed_report
             assert len(table.rows) == 29 and table.rows[20][7] == expected
 
 
+def verify_interrupted_revision(db, first, book, report):
+    baseline = export_revision(db, first)
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("""CREATE TRIGGER interrupt_revision BEFORE INSERT ON observation
+                        WHEN (SELECT count(*) FROM observation WHERE revision=NEW.revision)=9
+                        BEGIN SELECT RAISE(ABORT, 'stop at observation 10'); END""")
+        try:
+            register(db, book, report, "Проверка", "Прерывание записи", first)
+        except IntegrityError as exc:
+            assert str(exc.orig) == "stop at observation 10"
+        else:
+            raise AssertionError("Ожидалось прерывание записи на десятой строке")
+        conn.execute("DROP TRIGGER interrupt_revision")
+        assert conn.execute("""SELECT (SELECT count(*) FROM source), (SELECT count(*) FROM revision),
+                                      (SELECT count(*) FROM observation)""").fetchone() == (2, 1, 18)
+        assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+    assert export_revision(db, first) == baseline
+
+
 def verify(args, tmp_root):
     p=Path(args.sources);w=next(p.glob('данные 1*.xlsx'));d=next(p.glob('*226-312.docx'));root=Path(args.profile)
     schema=json.loads((root/'provenance.schema.json').read_text(encoding='utf8'))
@@ -107,9 +127,11 @@ def verify(args, tmp_root):
        zout.writestr(item,data)
      try:register(db,w2,d2,'Проверка','Нет предшественника');raise AssertionError()
      except ValueError:pass
+     verify_interrupted_revision(db, a, w2, d2)
      b=register(db,w2,d2,'Проверка','Учебное исправление',a)
      first,second=(export_revision(db,k) for k in (a,b))
      assert second['previous']==a and b!=a
+     assert (second['author'], second['reason']) == ('Проверка', 'Учебное исправление')
      assert first['observations'][0]['value']==85 and second['observations'][0]['value']==84
      assert register(db,w,d,'Повтор','Проверка')==a
      check_doc(second,18)
