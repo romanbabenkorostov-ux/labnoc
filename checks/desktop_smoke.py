@@ -44,6 +44,65 @@ def check_demo(window, root):
         assert not any(c.value for c in sheet[7]) and book["Бланк"]["D4"].value is None
 
 
+def check_journey(window, root):
+    from contextlib import closing
+    from PySide6.QtWidgets import (QDialog, QLineEdit, QMessageBox, QPlainTextEdit,
+                                   QPushButton, QSpinBox, QWizard)
+    from labnoc import odses_exchange as exchange, odses_profiles as profiles
+
+    def choose(label):
+        next(b for b in window.questions.widget().findChildren(QPushButton)
+             if b.accessibleName() == label).click()
+
+    def fill(dialog):
+        dialog.restart()
+        for i in dialog.pageIds():
+            assert dialog.currentId() == i
+            page = dialog.currentPage()
+            if i == 0:
+                assert not page.isComplete()
+            for widget in page.findChildren(QLineEdit):
+                if widget.accessibleName() and not widget.text():
+                    widget.setText("Учебный пример")
+            for widget in page.findChildren(QPlainTextEdit):
+                if widget.accessibleName() == "Варианты":
+                    widget.setPlainText("Контроль\nДоза 1")
+                elif not widget.toPlainText():
+                    widget.setPlainText("Почва")
+            for widget in page.findChildren(QSpinBox):
+                widget.setValue(2)
+            assert page.isComplete()
+            if i == 1:
+                dialog.back()
+                assert dialog.currentId() == 0
+                dialog.next()
+                assert dialog.currentPage() == page and page.isComplete()
+            if i != dialog.pageIds()[-1]:
+                dialog.next()
+        return QDialog.Accepted
+
+    assert window.pages.currentWidget() == window.questions
+    choose("Найти опыт")
+    choose("Тему или название")
+    assert window.pages.currentWidget() == window.work
+    window.back.click()
+    assert window.questions.topic == "find"
+    window.back.click()
+    assert window.questions.topic == "home"
+    choose("Спланировать опыт")
+    with patch.object(QWizard, "exec", fill), patch.object(QMessageBox, "warning") as warn, \
+            patch.object(QFileDialog, "getExistingDirectory", return_value=str(root)):
+        choose("У меня свой вопрос")
+        assert window.section.currentText() == profiles.HISTORY
+        assert window.table.currentRow() == 0 and "черновик" in window.visible[0][1]
+        window.issue_button.click()
+        warn.assert_not_called()
+        assert window.section.currentText() == exchange.ORDERS
+        with closing(load_workbook(root / (window.query.text() + ".xlsx"))) as book:
+            assert book[exchange.REACTION].max_row == 9
+    window.home()
+
+
 def check_preview(window, root):
     from contextlib import closing
     from PySide6.QtWidgets import QMessageBox
@@ -61,6 +120,8 @@ def check_preview(window, root):
     fields["hypothesis"] = "Доза < 5 & эффект"
     output = exchange.issue(path, uid, fields, root)
     window.section.setCurrentText(exchange.ORDERS)
+    window.refresh()
+    window.query.setText(output.stem)
     assert window.receipt_button.isHidden()
     window.table.selectRow(0)
     folder = root / "Планы"
@@ -82,7 +143,11 @@ def check_preview(window, root):
             book.save(output)
         window.check_book()
         assert "готова к приёму" in window.status.text()
-        window.receive()
+        window.check_book(guided=True)
+        assert window.section.currentText() == exchange.ORDERS
+        with patch.object(QMessageBox, "clickedButton", lambda box: next(
+                b for b in box.buttons() if b.text() == "Принять в базу")):
+            window.check_book(guided=True)
         assert window.section.currentText() == exchange.RETURNS
         assert {r[11] for r in window.visible} == set(exchange.KINDS.values())
     assert not window.receipt_button.isHidden()
@@ -118,6 +183,7 @@ def run(window, directory, restart):
         demo.mkdir()
         check_demo(window, demo)
         window.open_database(db)
+        check_journey(window, demo)
         window.section.setCurrentText(SECTIONS[0])
         window.query.setText("Cu")
         assert window.table.rowCount() == 6

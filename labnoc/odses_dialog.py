@@ -8,60 +8,142 @@ from . import odses_exchange as exchange, odses_profiles
 
 
 def form(window, title, labels, initial, action):
-    dialog = QDialog(window)
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWizard, QWizardPage, QLabel, QListWidget
+
+    dialog = QWizard(window)
+    dialog.setWizardStyle(QWizard.WizardStyle.ClassicStyle)
     dialog.setWindowTitle(title)
-    dialog.resize(740, 450)
-    from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
-    outer = QVBoxLayout(dialog)
-    scroll = QScrollArea()
-    scroll.setWidgetResizable(True)
-    content = QWidget()
-    scroll.setWidget(content)
-    outer.addWidget(scroll)
-    layout = QFormLayout(content)
+    dialog.resize(810, 535)
+    dialog.setOption(QWizard.WizardOption.NoBackButtonOnStartPage)
+    dialog.setOption(QWizard.WizardOption.NoDefaultButton, False)
+    for role, name in ((QWizard.WizardButton.NextButton, "Далее →"),
+                       (QWizard.WizardButton.BackButton, "← Назад"),
+                       (QWizard.WizardButton.CancelButton, "Отмена"),
+                       (QWizard.WizardButton.FinishButton, action)):
+        dialog.setButtonText(role, name)
+        if role in (QWizard.WizardButton.NextButton, QWizard.WizardButton.FinishButton):
+            dialog.button(role).setStyleSheet(
+                "QPushButton:enabled {background:#105848;color:white} QPushButton:enabled:hover {background:#19725c}")
+
+    if initial:
+        steps = [
+            ("Кто участвует в опыте?", "Укажите проект и тех, кто ставит и выполняет задание.",
+             ("project", "author", "executor")),
+            ("Что нужно выяснить?", "Гипотезу можно пропустить. Для поискового опыта опишите цель.",
+             ("goal", "hypothesis", "indicator", "unit", "method")),
+            ("Что будем сравнивать?", "Каждый вариант и каждое условие запишите с новой строки.",
+             ("axes", "variants", "control", "environment")),
+            ("Сколько измерений нужно?", "На каждой делянке предусмотрена одна проба. Проверьте число строк перед выпуском.",
+             ("questions",))]
+    else:
+        steps = [
+            ("Какой показатель вас интересует?", "Укажите название или часть названия. Например, «фосфор».",
+             ("indicator",)),
+            ("Какие условия важны?", "Укажите хотя бы один фактор или условие. Поиск сохранится в базе. Если совпадений нет, появится черновик.",
+             ("axes", "environment"))]
+    examples = {"axes": "Например, доза удобрения", "environment": "Например, чернозём, слой 0–20 см",
+                "variants": "Без удобрения\nДоза 1", "unit": "Например, мг/кг",
+                "method": "Название из справочника или документа"}
     fields = {}
-    for key, label in labels.items():
-        if key in ("axes", "environment", "questions", "variants"):
-            widget = QPlainTextEdit(initial.get(key, ""))
-            widget.setFixedHeight(62)
-        else:
-            widget = QLineEdit(initial.get(key, ""))
-        fields[key] = widget
-        layout.addRow(label, widget)
+
+    class Step(QWizardPage):
+        def isComplete(self):
+            if not initial and "axes" in self.keys:
+                return bool(value("axes").strip() or value("environment").strip())
+            return all(value(k).strip() for k in self.keys if k not in ("questions", "control", "hypothesis"))
+
+    for i, (question, hint, keys) in enumerate(steps, 1):
+        page = Step()
+        page.keys = keys
+        page.setTitle(f'<span style="font-size:15pt;color:#145545">{i} из {len(steps)}　{question}</span>')
+        page.setSubTitle(hint)
+        layout = QFormLayout(page)
+        layout.setFormAlignment(Qt.AlignmentFlag.AlignTop)
+        layout.setVerticalSpacing(13)
+        layout.setContentsMargins(18, 18, 18, 10)
+        dialog.addPage(page)
+        for key in keys:
+            label = {"axes": "Что меняется в опыте", "variants": "Варианты", "environment": "Условия опыта",
+                     "goal": "Цель опыта"}.get(key, labels[key])
+            if key in ("axes", "environment", "questions", "variants"):
+                widget = QPlainTextEdit(initial.get(key, ""))
+                widget.setFixedHeight(68)
+                widget.setTabChangesFocus(True)
+            else:
+                widget = QLineEdit(initial.get(key, ""))
+            widget.setPlaceholderText(examples.get(key, ""))
+            widget.setAccessibleName(label)
+            optional = key in ("questions", "control", "hypothesis")
+            layout.addRow(label + (" (необязательно)" if optional else ""), widget)
+            layout.labelForField(widget).setBuddy(widget)
+            fields[key] = widget
+            widget.textChanged.connect(page.completeChanged)
+
+        if not initial and i == 1:
+            with closing(pair.connect(window.path, True)) as db:
+                names = [name for name, in db.execute("""
+                    SELECT DISTINCT t.label_ru FROM odses_observation o
+                    JOIN odses_ontology_term t ON t.batch=o.batch AND t.id=o.response_term_id
+                    WHERE o.value IS NOT NULL AND t.label_ru <> '' ORDER BY t.label_ru""")]
+            if names:
+                suggestions = QListWidget()
+                suggestions.setAccessibleName("Измеренные показатели")
+                suggestions.addItems(names)
+                suggestions.itemClicked.connect(lambda item: fields["indicator"].setText(item.text()))
+                suggestions.itemActivated.connect(lambda item: fields["indicator"].setText(item.text()))
+                layout.addRow(QLabel("Выберите измеренный показатель или введите свой выше."))
+                layout.addRow(suggestions)
+            else:
+                layout.addRow(QLabel("В этой базе пока нет измерений ODSES. Можно подготовить новое задание."))
+
     if initial:
         sets = QComboBox()
+        sets.setAccessibleName("Оборудование опыта")
         sets.addItem("Без набора оборудования", None)
         with closing(pair.connect(window.path, True)) as db:
-            for uid, title, used, recorded in db.execute(
+            for uid, name, used, recorded in db.execute(
                     "SELECT id,title,used_on,recorded FROM equipment_set ORDER BY recorded DESC"):
-                sets.addItem(f"{used} · {title[:65]} · {recorded[:19]} · {uid}", uid)
+                sets.addItem(f"{used} · {name[:65]} · {recorded[:19]} · {uid}", uid)
+        sets.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         sets.setCurrentIndex(max(0, sets.findData(initial.get("equipment_set"))))
         layout.addRow("Оборудование опыта", sets)
+        total = QLabel()
+        total.setObjectName("count")
+
+        def recount():
+            variants = len([v for v in fields["variants"].toPlainText().splitlines() if v.strip()])
+            count = variants * fields["plots"].value() * fields["parallels"].value()
+            total.setText(f"Вариантов — {variants}     Строк для результатов — {count}")
+
         for key, label in (("plots", "Делянок на вариант"), ("parallels", "Параллелей на пробу")):
             widget = QSpinBox()
+            widget.setAccessibleName(label)
             widget.setRange(1, 100)
             widget.setValue(initial.get(key, 1))
             layout.addRow(label, widget)
             fields[key] = widget
+            widget.valueChanged.connect(recount)
+        fields["variants"].textChanged.connect(recount)
+        layout.addRow(total)
+        recount()
     else:
         control = QComboBox()
+        control.setAccessibleName("Контроль")
         control.addItems(["Любой вариант", "Контроль", "Опытный вариант"])
         layout.addRow("Контроль", control)
-    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-    buttons.button(QDialogButtonBox.Ok).setText(action)
-    buttons.accepted.connect(dialog.accept)
-    buttons.rejected.connect(dialog.reject)
-    outer.addWidget(buttons)
-    if dialog.exec() != QDialog.Accepted:
-        return None
-    result = {}
-    for key, widget in fields.items():
+
+    def value(key):
+        widget = fields[key]
         if isinstance(widget, QPlainTextEdit):
-            result[key] = widget.toPlainText()
-        elif isinstance(widget, QSpinBox):
-            result[key] = widget.value()
-        else:
-            result[key] = widget.text()
+            return widget.toPlainText()
+        if isinstance(widget, QSpinBox):
+            return widget.value()
+        return widget.text()
+
+    if dialog.exec() != QDialog.Accepted:
+        return
+    result = {key: value(key) for key in fields}
     if initial:
         result["equipment_set"] = sets.currentData()
     else:

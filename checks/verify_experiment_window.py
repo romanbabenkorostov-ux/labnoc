@@ -34,6 +34,27 @@ class ExperimentWindow(unittest.TestCase):
             self.assertIn(label, opened[0])
         window.close()
 
+    def test_keyboard_navigation(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        app = QApplication.instance() or QApplication(sys.argv[:1])
+        window = Desktop()
+        window.show()
+        window.activateWindow()
+        QTest.qWait(120)
+        for index, name in enumerate(("find", "plan", "results", "methods")):
+            button = window.questions.widget().findChildren(QPushButton)[index]
+            button.setFocus()
+            QTest.keyClick(button, Qt.Key.Key_Space)
+            QTest.qWait(100)
+            self.assertEqual(window.questions.topic, name)
+            self.assertTrue(window.questions.widget().isAncestorOf(app.focusWidget()))
+            QTest.keyClick(app.focusWidget(), Qt.Key.Key_Left, Qt.KeyboardModifier.AltModifier)
+            QTest.qWait(220)
+            self.assertEqual(window.questions.topic, "home")
+        window.close()
+
     def test_split_runtime(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
