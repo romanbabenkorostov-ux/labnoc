@@ -4,9 +4,11 @@ import sqlite3
 from contextlib import closing
 
 from openpyxl import Workbook
-from . import odses_profiles, odses_exchange, odses_review
+from . import equipment, odses_profiles, odses_exchange, odses_review
 
 ODSES = {
+    equipment.REGISTRY: (equipment.UNIT_HEADERS, equipment.UNITS),
+    equipment.HISTORY: (equipment.HEADERS, equipment.USES + " ORDER BY s.recorded DESC,e.inventory_no"),
     "ODSES · Опыты": (
         ("Код", "Название", "Цель", "Условия", "UUID", "Редакция"),
         """SELECT e.code,e.title,e.purpose,e.conditions_text,i.uuid,e.batch
@@ -27,7 +29,11 @@ ODSES = {
         ("Код", "Адрес", "Вопрос", "Роль", "Состояние", "Ответ", "Редакция"),
         """SELECT e.code,q.entity_id,q.question,q.addressee_role,q.status,q.answer,q.batch
            FROM odses_review_question q LEFT JOIN odses_experiment e
-             ON e.batch=q.batch AND e.id=q.experiment_id ORDER BY e.code,q.id"""),
+             ON e.batch=q.batch AND e.id=q.experiment_id
+           UNION ALL SELECT s.title,e.inventory_no,q.question,'автор',q.status,q.answer,s.id
+           FROM equipment_question q JOIN equipment_affiliation a ON a.id=q.affiliation_id
+           JOIN equipment_unit e ON e.id=a.unit_id JOIN equipment_use u ON u.affiliation_id=a.id
+           JOIN equipment_set s ON s.id=u.set_id ORDER BY 1,2"""),
 }
 SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК", *ODSES, odses_profiles.SECTION, odses_profiles.HISTORY, odses_exchange.RETURNS, odses_review.HISTORY)
 

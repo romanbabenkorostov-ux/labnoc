@@ -10,7 +10,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import PatternFill
 from openpyxl.utils import get_column_letter
 
-from . import odses_review, workspace_pair as pair
+from . import equipment, odses_review, workspace_pair as pair
 from .order_return import RESULT_HEADERS, validated_rows
 from .result_value import describe_result
 
@@ -59,7 +59,10 @@ def layout(uid, plan):
     return {
         PASSPORT: [["Задание", uid], ["Версия", "ODSES 4.1"], ["Поиск", plan["search_id"]]]
                   + [[label, plan[k] or None] for k, label in FIELDS.items()
-                     if k not in ("environment", "variants")],
+                     if k not in ("environment", "variants")]
+                  + ([["Оборудование", *equipment.HEADERS]] if plan.get("equipment") else [])
+                  + [[f"Прибор {n}", *(v or None for v in row)]
+                     for n, row in enumerate(plan.get("equipment", []), 1)],
         ENVIRONMENT: [["Ключ", "Задано", "Факт", "Пояснение отклонения или пропуска"]]
                      + [[str(i), text, None, None] for i, text in enumerate(plan["environment"].splitlines(), 1)],
         DESIGN: [["Ключ строки", "Вариант", "Делянка", "Проба", "Параллель"]] + rows,
@@ -109,6 +112,11 @@ def issue(database, search_id, fields, folder):
         raise ValueError("Укажите положительные числа повторностей и параллелей")
     if len(plan["variants"].splitlines()) * plan["plots"] * plan["parallels"] > 1048575:
         raise ValueError("Число строк превышает вместимость листа Excel")
+    if fields.get("equipment_set"):
+        with closing(pair.connect(database, True)) as db:
+            plan["equipment"] = equipment.contents(db, fields["equipment_set"])
+        if not plan["equipment"]:
+            raise ValueError("Выбранный набор оборудования не найден.")
     uid = pair.uuid7()
     content = workbook(uid, plan)
     output = folder / (uid + ".xlsx")

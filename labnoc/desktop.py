@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QProgressDialog, QInputD
                                QLineEdit, QMenuBar, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
+from labnoc import equipment, equipment_dialog
 from labnoc import bundled_catalog, user_guide, odses_profiles, odses_exchange, odses_dialog
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
 from labnoc.pilot_records import SECTIONS, records, save_book
@@ -79,6 +80,9 @@ class Desktop(QWidget):
         self.review_button.hide()
         self.review_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.review(self)))
         search_actions.addWidget(self.review_button)
+        self.equipment_button = QPushButton("Оборудование опыта…")
+        self.equipment_button.clicked.connect(lambda: self.guard(lambda: equipment_dialog.edit(self)))
+        search_actions.addWidget(self.equipment_button)
         self.query = QLineEdit()
         self.query.setPlaceholderText("Поиск по текущему разделу")
         layout.addWidget(self.query)
@@ -131,6 +135,9 @@ class Desktop(QWidget):
         self.status.setText(f"Найдено строк — {len(rows)}" if rows else "Запрос сохранён. Создан черновик задания.")
 
     def refresh(self):
+        section = self.section.currentText()
+        self.equipment_button.setVisible(section in ("Опыты", equipment.PASSPORTS, equipment.REGISTRY))
+        self.equipment_button.setText("Добавить прибор…" if section == equipment.REGISTRY else "Оборудование опыта…")
         self.compare_button.setVisible(self.section.currentText() == odses_profiles.SECTION)
         self.review_button.setVisible(self.section.currentText() == odses_exchange.RETURNS)
         self.issue_button.setVisible(self.section.currentText() == odses_profiles.HISTORY)
@@ -342,7 +349,16 @@ class Desktop(QWidget):
                 if path.exists() and QMessageBox.question(self,"Замена выгрузки",f"Заменить {path.name}?") != QMessageBox.StandardButton.Yes:
                     return
                 experiment_store.export_selected(self.path,uid,path)
-                self.status.setText(f"Экспорт завершён · {path}")
+                annex = equipment_dialog.export(self, folder)
+                self.status.setText(f"Экспорт завершён · {path}" + (f" · {annex.name}" if annex else ""))
+            return
+        if self.section.currentText() in (equipment.PASSPORTS, equipment.HISTORY):
+            folder = QFileDialog.getExistingDirectory(self, "Папка для HTML оборудования опыта")
+            if folder:
+                path = equipment_dialog.export(self, folder)
+                if not path:
+                    raise ValueError("Для этой редакции пока не выбран набор оборудования.")
+                self.status.setText(str(path))
             return
         if self.section.currentText() != SECTIONS[0] or i < 0:
             raise ValueError("Выберите строку в разделе ИПБС 2024")

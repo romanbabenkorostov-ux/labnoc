@@ -19,6 +19,10 @@ def install(target, seed):
         db.execute("INSERT INTO main.html_package SELECT s.* FROM catalog.html_package s "
                    "WHERE NOT EXISTS (SELECT 1 FROM main.html_package t WHERE t.id=s.id)")
         db.execute("INSERT OR IGNORE INTO main.html_table_row SELECT * FROM catalog.html_table_row")
+        for table in ("organization", "equipment_source", "equipment_unit"):
+            db.execute(f"INSERT INTO main.{table} SELECT * FROM catalog.{table} WHERE true ON CONFLICT DO NOTHING")
+            if db.execute(f"SELECT * FROM catalog.{table} EXCEPT SELECT * FROM main.{table} LIMIT 1").fetchone():
+                raise ValueError(f"Конфликт записей каталога оборудования в {table}")
         from .experiment_identity import synchronize
         synchronize(db)
         additions = db.execute(
