@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import closing
 
 from openpyxl import Workbook
-from . import odses_profiles
+from . import odses_profiles, odses_exchange
 
 ODSES = {
     "ODSES · Опыты": (
@@ -29,11 +29,13 @@ ODSES = {
            FROM odses_review_question q LEFT JOIN odses_experiment e
              ON e.batch=q.batch AND e.id=q.experiment_id ORDER BY e.code,q.id"""),
 }
-SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК", *ODSES, odses_profiles.SECTION, odses_profiles.HISTORY)
+SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК", *ODSES, odses_profiles.SECTION, odses_profiles.HISTORY, odses_exchange.RETURNS)
 
 
 def records(path, section):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        if section == odses_exchange.RETURNS:
+            return odses_exchange.receipts(db)
         if section == odses_profiles.SECTION:
             return odses_profiles.overview(db)
         if section == odses_profiles.HISTORY:
