@@ -94,6 +94,14 @@ def verify(package, sources, plan):
         assert Counter(r[-4] for r in observations) == {
             "Первичное": 240, "Расчётное": 48, "Нормировано к контролю": 234}
         assert sum(r[-3] == "Неизвестен" for r in observations) == 282
+        primary_headers, primary = pilot_records.records(second, pilot_records.PRIMARY)
+        assert primary == [r for r in observations if r[-4] == "Первичное"]
+        raw_book = Path(tmp) / "Первичные.xlsx"
+        pilot_records.save_book(raw_book, primary_headers, primary)
+        with closing(load_workbook(raw_book, read_only=True)) as book:
+            saved = list(book["Выборка"].values)
+            assert saved[0] == primary_headers and len(saved) == 241
+            assert [r[-4:] for r in saved[1:]] == [r[-4:] for r in primary]
         values = {(r[-1], r[-2]): r[3] for r in observations}
         for section in (pilot_records.THRESHOLDS, pilot_records.SUMMARIES):
             headers, rows = pilot_records.records(second, section)
@@ -113,8 +121,20 @@ def verify(package, sources, plan):
                 saved = list(book["Выборка"].values)
                 assert saved[0] == headers and len(saved) == len(rows) + 1
                 assert [r[-2:] for r in saved[1:]] == [r[-2:] for r in rows]
-        print("522 наблюдения, 100 интервалов, 9 средних, 27 исходных ссылок, две выгрузки XLSX")
-        from labnoc import odses_trace
+        print("522 наблюдения, 100 интервалов, 9 средних, 27 исходных ссылок, три выгрузки XLSX")
+        from labnoc import odses_trace, odses_profiles
+        assert odses_trace.read(second, pilot_records.PRIMARY, primary[0]) == odses_trace.read(
+            second, odses_trace.OBSERVATIONS, primary[0])
+        ref = odses_profiles.custom_profile("Доза", "Почва", None)
+        indicator = "азот"
+        _, all_rows = odses_profiles.search(second, ref, indicator)
+        uid, raw_rows = odses_profiles.search(second, ref, indicator, primary_only=True)
+        assert 0 < len(raw_rows) < len(all_rows)
+        assert raw_rows == [r for r in all_rows if r[-1] == "Первичное"]
+        print("Поиск по азоту —", len(all_rows), "строк, первичных —", len(raw_rows))
+        headers, history = pilot_records.records(second, odses_profiles.HISTORY)
+        assert all(len(r) == len(headers) for r in history)
+        assert [r[1:-1] for r in history if r[-1] == uid] == raw_rows
         passports = pilot_records.records(second, "ODSES · Опыты")[1]
         links = set()
         totals = Counter()

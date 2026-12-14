@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QPushButton, QS
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from . import equipment, odses_dialog, odses_exchange as exchange, odses_profiles as profiles, user_guide
-from . import method_dialog, method_drafts
+from . import method_dialog, method_drafts, pilot_records
 
 
 STYLE = """
@@ -69,6 +69,7 @@ FIELD = """
 <path fill="#588961" d="M123 39 Q88 32 91 5 Q120 7 123 39"/>
 """
 ICONS = {
+    "archive": '<path d="M2 4H22V9H2Z M4 9V21H20V9 M9 13H15"/>',
     "find": '<circle cx="10" cy="10" r="7"/><path d="M15 15 L22 22"/>',
     "plan": '<path d="M8 3 H16 M10 3 V9 L3 20 Q3 22 5 22 H19 Q21 22 21 20 L14 9 V3 M7 14 H17"/>',
     "results": '<path d="M20 11 V3 H4 V21 H12 M8 8 H16 M8 12 H12 M13 18 L16 21 L22 14"/>',
@@ -141,7 +142,13 @@ def routes(w):
             ("Тему или название", "Искать по словам в архиве и сохранить карточку HTML.", open_section("Опыты")),
             ("Показатель и условия", "Сравнить измерения и увидеть отличия условий.", search),
             ("Код опыта", "Открыть паспорт, связи и адреса результатов.", open_section(equipment.PASSPORTS)),
-            ("Вариант опыта", "Проверить полноту условий и найти похожий вариант.", open_section(profiles.SECTION))]),
+            ("Вариант опыта", "Проверить полноту условий и найти похожий вариант.", open_section(profiles.SECTION)),
+            ("Измерения, сводки и нормативы", "Выбрать вид данных из архива ODSES и сохранить выборку в Excel.", "archive")]),
+        "archive": ("Какие данные нужны?", "Выберите источник, затем найдите показатель или введите код опыта.", [
+            ("Первичные измерения", "Значения, отмеченные в источнике как первичные.", open_section(pilot_records.PRIMARY)),
+            ("Все наблюдения", "Включая расчёты и значения, нормированные к контролю.", open_section("ODSES · Наблюдения")),
+            ("Сводки", "Средние и индексы с формулами и ссылками на исходные данные.", open_section(pilot_records.SUMMARIES)),
+            ("Архивные нормативы", "Интервалы и границы классов из отчётов.", open_section(pilot_records.THRESHOLDS))]),
         "plan": ("На чём основан новый опыт?", "Перед выдачей задания можно проверить, есть ли подходящие измерения.", [
             ("У меня свой вопрос", "Указать показатель и условия. Если данных нет, останется черновик.", search),
             ("На предыдущем опыте", "Выбрать вариант и сравнить его с другими опытами.", open_section(profiles.SECTION)),
@@ -187,7 +194,8 @@ class Questions(QScrollArea):
         layout.addStretch()
         header = QHBoxLayout()
         intro = QVBoxLayout()
-        intro.addWidget(text("ШАГ 1   /   ЗАДАЧИ ПОЧВОВЕДА" if topic == "home" else "ШАГ 2   /   УТОЧНЕНИЕ", "step"))
+        step = {"home": "ШАГ 1   /   ЗАДАЧИ ПОЧВОВЕДА", "archive": "ШАГ 3   /   ВИД ДАННЫХ"}
+        intro.addWidget(text(step.get(topic, "ШАГ 2   /   УТОЧНЕНИЕ"), "step"))
         intro.addWidget(text(title, "title"))
         intro.addWidget(text(hint, "hint"))
         header.addLayout(intro, 1)
@@ -205,10 +213,10 @@ class Questions(QScrollArea):
                 else:
                     self.window.guard(target)
             button = answer(name, note, target if isinstance(target, str) else topic, run)
-            if topic == "methods":
+            if topic in ("methods", "find"):
                 button.setMinimumHeight(86)
                 button.layout().setContentsMargins(16, 8, 16, 8)
-            grid.addWidget(button, i // 2, i % 2)
+            grid.addWidget(button, i // 2, i % 2, 1, 2 if i == len(choices) - 1 and not i % 2 else 1)
         layout.addLayout(grid)
         layout.addStretch()
         active = self.window.isActiveWindow()

@@ -144,6 +144,11 @@ def check_journey(window, root):
                     widget.setPlainText("Контроль\nДоза 1")
                 elif not widget.toPlainText():
                     widget.setPlainText("Почва")
+            if "environment" in page.keys and len(dialog.pageIds()) == 2:
+                from PySide6.QtWidgets import QCheckBox
+                primary = page.findChild(QCheckBox)
+                assert not primary.isChecked()
+                primary.click()
             if "environment" in page.keys:
                 def describe(box):
                     term, mode = box.findChildren(QComboBox)
@@ -167,6 +172,18 @@ def check_journey(window, root):
 
     assert window.pages.currentWidget() == window.questions
     choose("Найти опыт")
+    choose("Измерения, сводки и нормативы")
+    from labnoc import pilot_records
+    for name, section in (("Первичные измерения", pilot_records.PRIMARY),
+                          ("Все наблюдения", "ODSES · Наблюдения"),
+                          ("Сводки", pilot_records.SUMMARIES),
+                          ("Архивные нормативы", pilot_records.THRESHOLDS)):
+        choose(name)
+        assert window.section.currentText() == section and not window.trace_button.isHidden()
+        window.back.click()
+        assert window.questions.topic == "archive"
+    window.back.click()
+    assert window.questions.topic == "find"
     choose("Тему или название")
     assert window.pages.currentWidget() == window.work
     window.back.click()
@@ -179,6 +196,7 @@ def check_journey(window, root):
         choose("У меня свой вопрос")
         assert window.section.currentText() == profiles.HISTORY
         assert window.table.currentRow() == 0 and "черновик" in window.visible[0][1]
+        assert window.visible[0][0].startswith("Только первичные")
         window.issue_button.click()
         warn.assert_not_called()
         assert window.section.currentText() == exchange.ORDERS

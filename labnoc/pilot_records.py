@@ -13,6 +13,7 @@ DERIVED_FROM = """
     LEFT JOIN odses_ontology_term t ON t.batch=r.batch AND t.id=r.response_term_id
     LEFT JOIN odses_data_file d ON d.batch=r.batch AND d.id=r.data_file_id
 """
+PRIMARY = "ODSES · Первичные измерения"
 THRESHOLDS = "ODSES · Архивные нормативы"
 SUMMARIES = "ODSES · Сводки"
 
@@ -63,12 +64,9 @@ ODSES = {
     "ODSES · Наблюдения": (
         ("Код", "Вариант", "Показатель", "Значение", "Единица", "Ячейка", "Источник",
          "Формула", "Делянка", "Требует проверки", "Вид значения", "Уровень", "Ключ", "Редакция"),
-        """SELECT e.code,c.source_label,t.label_ru,o.value,o.unit,o.cell_ref,d.path,
+        f"""SELECT e.code,c.source_label,t.label_ru,o.value,o.unit,o.cell_ref,d.path,
                   o.derived_formula,o.plot_id,o.needs_review,
-                  CASE o.value_kind WHEN 'raw' THEN 'Первичное' WHEN 'derived' THEN 'Расчётное'
-                       WHEN 'normalized_to_control' THEN 'Нормировано к контролю'
-                       WHEN 'mean_parallel' THEN 'Среднее по параллелям'
-                       WHEN 'mean_plot' THEN 'Среднее по делянкам' ELSE 'Не указан' END,
+                  {odses_profiles.VALUE_KIND},
                   CASE o.aggregation_level WHEN 'plot' THEN 'Делянка' WHEN 'parallel' THEN 'Параллель'
                        ELSE 'Неизвестен' END,o.id,o.batch
            FROM odses_observation o
@@ -76,6 +74,7 @@ ODSES = {
            JOIN odses_design_cell c ON c.batch=o.batch AND c.id=o.design_cell_id
            JOIN odses_ontology_term t ON t.batch=o.batch AND t.id=o.response_term_id
            LEFT JOIN odses_data_file d ON d.batch=o.batch AND d.id=o.data_file_id
+           WHERE ?=0 OR o.value_kind='raw'
            ORDER BY e.code,c.variant_no,o.cell_ref"""),
     QUESTIONS: (
         ("Код", "Адрес", "Вопрос", "Роль", "Исходный статус", "Ответ", "Записано ответов",
@@ -94,7 +93,7 @@ ODSES = {
              (SELECT count(*) FROM question_reply r WHERE r.kind=q.kind AND r.edition=q.edition
                 AND r.target=q.target),kind,edition,target FROM questions q ORDER BY 1,2,3"""),
 }
-SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК", *ODSES, odses_profiles.SECTION, odses_profiles.HISTORY, odses_exchange.ORDERS, odses_exchange.RETURNS, odses_review.HISTORY)
+SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК", PRIMARY, *ODSES, odses_profiles.SECTION, odses_profiles.HISTORY, odses_exchange.ORDERS, odses_exchange.RETURNS, odses_review.HISTORY)
 
 
 def replies(db, row):
@@ -126,6 +125,9 @@ def records(path, section):
             return odses_profiles.overview(db)
         if section == odses_profiles.HISTORY:
             return odses_profiles.history(db)
+        if section in (PRIMARY, "ODSES · Наблюдения"):
+            headers, sql = ODSES["ODSES · Наблюдения"]
+            return headers, list(db.execute(sql, (section == PRIMARY,)))
         if section in ODSES:
             headers, sql = ODSES[section]
             return headers, list(db.execute(sql))
