@@ -1,10 +1,13 @@
+import sqlite3
 import unittest
 from contextlib import closing
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from openpyxl import load_workbook
-from labnoc import odses_exchange as exchange, odses_profiles as profiles, workspace_pair as pair
+from labnoc import odses_exchange as exchange, odses_profiles as profiles, odses_review as reviews, workspace_pair as pair
+from labnoc.pilot_records import records, save_book
 
 
 class Exchange(unittest.TestCase):
@@ -60,12 +63,53 @@ class Exchange(unittest.TestCase):
                     self.assertEqual(rows[2][11:14], ("Ниже LOD", "<", None))
                     self.assertEqual(rows[5][11:14], ("Пропуск", None, None))
                     self.assertEqual(rows[0][-4:], ("Метод 1", output.name, data[-1][0], digest))
-                from labnoc.pilot_records import save_book
                 export = root / "export.xlsx"
                 save_book(export, headers, rows)
                 with closing(load_workbook(export)) as saved:
                     self.assertEqual(list(saved.active.values), [headers, *rows])
                     self.assertEqual(saved.active["M2"].data_type, "s")
+                key = data[-1][0]
+                with patch.object(reviews, "require_expert", side_effect=PermissionError):
+                    with self.assertRaises(PermissionError):
+                        reviews.decide(path, digest, key, 0, "valid", "expert_confirmed", "Тест")
+                with patch.object(reviews, "require_expert"):
+                    for bad_key, status, reason in (("x", "valid", "Тест"), (key, "bad", "Тест"),
+                                                    (key, "valid", " "), (rows[5][-2], "valid", "Тест")):
+                        with self.assertRaises(ValueError):
+                            reviews.decide(path, digest, bad_key, 0, status, "expert_confirmed", reason)
+                    reviews.decide(path, digest, key, 0, "suspect", "rejected", "Проверить ноль")
+                    with self.assertRaisesRegex(ValueError, "уже изменено"):
+                        reviews.decide(path, digest, key, 0, "valid", "expert_confirmed", "Опоздание")
+                    reviews.decide(path, digest, key, 1, "valid", "expert_confirmed", "Проверен протокол")
+                with closing(pair.connect(path, True)) as db:
+                    history = reviews.history(db)[1]
+                    self.assertEqual([r[5] for r in history], [2, 1])
+                    self.assertEqual(history[1][:4], ("suspect", "rejected", "expert:LabnocExperts", "Проверить ноль"))
+                    reviewed = exchange.receipts(db)[1]
+                    self.assertEqual(reviewed[0][14:20], history[0][:6])
+                    self.assertEqual(reviewed[5][14:16], ("not_measured", "not_checked"))
+                with closing(pair.connect(path)) as db:
+                    for command in ("DELETE FROM odses_result_review",
+                                    "UPDATE odses_result_review SET reason='замена'"):
+                        with self.assertRaises(sqlite3.IntegrityError):
+                            db.execute(command)
+                history_headers, decisions = records(path, reviews.HISTORY)
+                self.assertEqual(decisions, history)
+                journal = root / "history.xlsx"
+                save_book(journal, history_headers, decisions)
+                with closing(load_workbook(journal)) as saved:
+                    self.assertEqual(list(saved.active.values), [history_headers, *history])
+                hub = pair.discover(root / "hub")
+                with patch.object(reviews, "require_expert", side_effect=PermissionError):
+                    with self.assertRaises(PermissionError):
+                        pair.merge(hub, path)
+                with closing(pair.connect(hub, True)) as db:
+                    self.assertFalse(reviews.history(db)[1])
+                with patch.object(reviews, "require_expert"):
+                    self.assertGreater(pair.merge(hub, path), 0)
+                    self.assertEqual(pair.merge(hub, path), 0)
+                with closing(pair.connect(hub, True)) as db:
+                    self.assertEqual(reviews.history(db)[1], history)
                 sheet["D2"] = 42
                 book.save(output)
                 second = exchange.receive(path, output)
@@ -77,5 +121,7 @@ class Exchange(unittest.TestCase):
                 with closing(pair.connect(path, True)) as db:
                     versions = exchange.receipts(db)[1]
                     self.assertEqual(len(versions), 18)
+                    self.assertEqual({r[-1]: r[15] for r in versions if r[-2] == key},
+                                     {digest: "expert_confirmed", second: "not_checked"})
                     self.assertEqual({r[-1]: r[6] for r in versions if r[-2] == data[-1][0]},
                                      {digest: 0, second: 42})

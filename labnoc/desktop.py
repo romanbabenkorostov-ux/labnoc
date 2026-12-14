@@ -75,6 +75,10 @@ class Desktop(QWidget):
         self.issue_button.hide()
         self.issue_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.issue(self)))
         search_actions.addWidget(self.issue_button)
+        self.review_button = QPushButton("Решение эксперта по строке…")
+        self.review_button.hide()
+        self.review_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.review(self)))
+        search_actions.addWidget(self.review_button)
         self.query = QLineEdit()
         self.query.setPlaceholderText("Поиск по текущему разделу")
         layout.addWidget(self.query)
@@ -128,6 +132,7 @@ class Desktop(QWidget):
 
     def refresh(self):
         self.compare_button.setVisible(self.section.currentText() == odses_profiles.SECTION)
+        self.review_button.setVisible(self.section.currentText() == odses_exchange.RETURNS)
         self.issue_button.setVisible(self.section.currentText() == odses_profiles.HISTORY)
         if not self.path:
             return

@@ -68,6 +68,63 @@ def search(window):
         window.show_search(*odses_profiles.search(window.path, reference, indicator))
 
 
+def review(window):
+    from . import odses_review as reviews
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QLabel
+    index = window.table.currentRow()
+    if index < 0:
+        raise ValueError("Выберите строку возврата.")
+    reviews.require_expert()
+    row = dict(zip(window.headers, window.visible[index]))
+    dialog = QDialog(window)
+    dialog.setWindowTitle("Решение эксперта")
+    dialog.resize(610, 340)
+    layout = QFormLayout(dialog)
+    for field in ("Показатель", "Вариант", "Проба", "Параллель", "Значение", "Единица", "Адрес", "Статус значения", "Итог проверки", "Версия"):
+        value = row[field]
+        if field == "Статус значения":
+            value = reviews.STATUSES.get(value, "Не назначен")
+        if field == "Итог проверки":
+            value = reviews.OUTCOMES.get(value, "Не проверено")
+        label = QLabel("Пропуск" if value is None else str(value))
+        label.setTextFormat(Qt.PlainText)
+        label.setWordWrap(True)
+        layout.addRow(field, label)
+    status = QComboBox()
+    for code, text in reviews.STATUSES.items():
+        if row["Значение"] is not None or code == "not_measured":
+            status.addItem(text, code)
+    status.setCurrentIndex(-1)
+    layout.addRow("Новый статус значения", status)
+    outcome = QComboBox()
+    for code, text in reviews.OUTCOMES.items():
+        outcome.addItem(text, code)
+    outcome.setCurrentIndex(-1)
+    layout.addRow("Новый итог проверки", outcome)
+    reason = QPlainTextEdit()
+    layout.addRow("Основание", reason)
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    save = buttons.button(QDialogButtonBox.Ok)
+    save.setText("Записать решение")
+    save.setEnabled(False)
+
+    def validate():
+        save.setEnabled(bool(status.currentData() and outcome.currentData() and reason.toPlainText().strip()))
+
+    status.currentIndexChanged.connect(validate)
+    outcome.currentIndexChanged.connect(validate)
+    reason.textChanged.connect(validate)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addRow(buttons)
+    if dialog.exec() == QDialog.Accepted:
+        reviews.decide(window.path, row["Квитанция"], row["Ключ строки"], row["Версия"],
+                       status.currentData(), outcome.currentData(), reason.toPlainText())
+        window.refresh()
+        window.status.setText("Решение записано. История доступна в разделе «ODSES · Решения экспертов».")
+
+
 def issue(window):
     index = window.table.currentRow()
     if index < 0:

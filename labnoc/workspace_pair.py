@@ -19,7 +19,7 @@ from alembic import command
 from alembic.config import Config
 from .provenance import HERE, database
 
-HEAD = "0015_odses_exchange"
+HEAD = "0016_odses_review"
 FORMAT = "labnoc.pair/1"
 PREFIX = "_soilcontrol/"
 KML = b'<kml xmlns="http://www.opengis.net/kml/2.2"><Document/></kml>'
@@ -411,6 +411,7 @@ def merge(target,source):
             sync(dst,owner)
             changes=0
             media=False
+            decisions_added = False
             if paired:
                 query = ("SELECT v.t,v.k,v.h,v.payload,o.origin FROM pair_value v "
                          "JOIN pair_origin o ON (v.t,v.k,v.h)=(o.t,o.k,o.h) "
@@ -425,6 +426,7 @@ def merge(target,source):
                         raise ValueError("Неизвестная запись коллекции")
                     added=add(dst,t,k,h,data,origin)
                     changes+=added
+                    decisions_added |= bool(added and t=="odses_result_review")
                     media |= bool(added and t=="@media")
             else:
                 for k,v in legacy.items():
@@ -434,7 +436,12 @@ def merge(target,source):
             for t,k,h,data in native_rows(src):
                 if paired and src.execute("SELECT 1 FROM pair_value WHERE t=? AND k=? AND h=?",(t,k,h)).fetchone():
                     continue
-                changes+=add(dst,t,k,h,data,uid)
+                added=add(dst,t,k,h,data,uid)
+                changes+=added
+                decisions_added |= bool(added and t=="odses_result_review")
+            if decisions_added:
+                from .odses_review import require_expert
+                require_expert()
             if changes:
                 project(dst)
             if media:
@@ -453,6 +460,9 @@ def conflicts(path):
 
 
 def choose(path,t,k,h):
+    if t == "odses_result_review":
+        from .odses_review import require_expert
+        require_expert()
     path,kmz=paths(path)
     with closing(connect(path)) as db,db:
         db.execute("BEGIN IMMEDIATE")
