@@ -260,3 +260,18 @@ python -m checks.verify_cca_observation $ccaReference --sources опыты
 |---|---|
 | soilcontrol-setup-x64.exe | 52A050E60CB990006AE69BBE076B87E3AEA602CA7B5908FB0321F104ED690361 |
 | soilcontrol-portable-x64.zip | 6BDEB2F5F4535F1E0755AF99A74DC792FDE70AB29FA2ED5F1711E3F978EADA47 |
+
+## Сборка Windows 2026.12.14.6
+
+Проверка P1-01 выполнена по [digital_shadow 84bed16](https://github.com/romanbabenkorostov-ux/digital_shadow/tree/84bed16246d5a48fc5791e0b4d617dd01803bb00/odses). Публичное задание на две строки прочитано через XLSX ЛабНОЦ. Задание ЛабНОЦ на пять строк принято scripts/check_work_order.py. Для ИПБС сверены 18 значений, 36 адресов и 409 утверждений RDF. Для учебной квитанции ODSES 4.1 проверены шесть наблюдений и 118 утверждений RDF по общему словарю и локальному расширению. Публичный профиль квитанции остаётся открытым. [Команды проверки](odses-import.md#проверка-квитанции-и-публичных-профилей).
+
+В checks.verify_odses_import проверены повторный импорт, откат, слияние, 522 наблюдения и 100 архивных интервалов. Девять средних совпали с пересчётом по 27 ссылкам. В Qt на рабочей базе проверены фильтры и экспорт трёх разделов XLSX. Поиск по o:182 нашёл одну сводку. Поиск по виду «Расчётное» нашёл 48 наблюдений. В истории при совпадении инвентарных номеров порядок теперь определяет UUID прибора. Тест сравнения до и после слияния повторён дважды.
+
+Пройдены 13 тестов командой `python -m unittest checks.verify_odses_exchange checks.verify_equipment checks.verify_order_return checks.verify_odses_profiles checks.verify_archive_upgrade checks.verify_work_order checks.verify_work_profile`. На рабочей Windows 10 проверены ZIP и обе установки с перезапуском. Для трёх учебных квитанций выполнена сверка с SQLite. Проверены целостность обеих рабочих баз, внешние ключи и хеши KMZ. Чистые Windows 10 и 11 ожидают стендов.
+
+Каталог `D:/labnoc-build-step6/windows-x64-2026.12.14.6` содержит три контрольные выгрузки observations.xlsx, thresholds.xlsx и summaries.xlsx. Файлы поставки находятся в release.
+
+| Файл | SHA-256 |
+|---|---|
+| soilcontrol-setup-x64.exe | FAFF9C69B1F0D4057410CF9E459A673DA8453C8CE335830E59170C76A4767525 |
+| soilcontrol-portable-x64.zip | D86430AB5AB578DE568E2612779D728DD62FF756CD76FF64C3FD5EB44E56BE7E |

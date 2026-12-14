@@ -14,7 +14,7 @@ HISTORY = "Оборудование · История"
 PASSPORTS = "ODSES · Опыты"
 UNITS = """SELECT e.inventory_no,e.name,o.name,e.accounted_on,e.id,o.id,s.filename,s.sheet,
                   e.source_row,e.source_digest FROM equipment_unit e JOIN organization o ON o.id=e.listed_org
-           LEFT JOIN equipment_source s ON e.source_digest=s.digest ORDER BY e.inventory_no"""
+           LEFT JOIN equipment_source s ON e.source_digest=s.digest ORDER BY e.inventory_no,e.id"""
 UNIT_HEADERS = ("Инв. номер", "Прибор", "Организация по ведомости", "Принят к учёту",
                 "UUID прибора", "UUID организации", "Файл", "Лист", "Строка", "SHA-256")
 HEADERS = ("Опыт", "Дата набора", "Инв. номер", "Прибор", "Организация на дату", "С", "По",

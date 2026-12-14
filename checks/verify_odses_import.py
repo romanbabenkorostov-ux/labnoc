@@ -6,7 +6,7 @@ import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 
-from labnoc import cooperation, odses_import, workspace_pair as pair
+from labnoc import cooperation, odses_import, pilot_records, workspace_pair as pair
 
 
 def verify(package, sources, plan):
@@ -39,6 +39,33 @@ def verify(package, sources, plan):
                 assert db.execute(f"SELECT count(*) FROM odses_{table}").fetchone()[0] == len(rows), table
             assert db.execute("SELECT count(*) FROM odses_identity").fetchone()[0] == 19
             assert db.execute("SELECT count(checksum_sha256) FROM odses_data_file").fetchone()[0] == 5
+        from collections import Counter
+        from math import isclose
+        from openpyxl import load_workbook
+        observations = pilot_records.records(second, "ODSES · Наблюдения")[1]
+        assert Counter(r[-4] for r in observations) == {
+            "Первичное": 240, "Расчётное": 48, "Нормировано к контролю": 234}
+        assert sum(r[-3] == "Неизвестен" for r in observations) == 282
+        values = {(r[-1], r[-2]): r[3] for r in observations}
+        for section in (pilot_records.THRESHOLDS, pilot_records.SUMMARIES):
+            headers, rows = pilot_records.records(second, section)
+            assert all(len(r) == len(headers) for r in rows)
+            if section == pilot_records.THRESHOLDS:
+                assert len(rows) == len({row[12] for row in rows}) == 100
+                assert sum(row[14] for row in rows) == 1
+            else:
+                assert len(rows) == 9
+                for row in rows:
+                    keys = [line.split(" · ")[0] for line in row[10].splitlines()]
+                    assert len(set(keys)) == len(keys) == 3
+                    assert isclose(sum(values[row[-1], k] for k in keys) / 3, row[5])
+            out = Path(tmp) / (section + ".xlsx")
+            pilot_records.save_book(out, headers, rows)
+            with closing(load_workbook(out, read_only=True)) as book:
+                saved = list(book["Выборка"].values)
+                assert saved[0] == headers and len(saved) == len(rows) + 1
+                assert [r[-2:] for r in saved[1:]] == [r[-2:] for r in rows]
+        print("522 наблюдения, 100 интервалов, 9 средних, 27 исходных ссылок, две выгрузки XLSX")
         records = cooperation.profiles(second)
         assert len(records) == 6 and records == cooperation.profiles(first)
         assert all(set(r) == {"uuid", *cooperation.FIELDS} for r in records)

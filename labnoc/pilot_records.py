@@ -6,9 +6,44 @@ from contextlib import closing
 from openpyxl import Workbook
 from . import equipment, odses_profiles, odses_exchange, odses_review
 
+DERIVED_FROM = """
+    FROM odses_derived_result r
+    JOIN odses_experiment e ON e.batch=r.batch AND e.id=r.experiment_id
+    LEFT JOIN odses_ontology_term soil ON soil.batch=r.batch AND soil.id=r.soil_term_id
+    LEFT JOIN odses_ontology_term t ON t.batch=r.batch AND t.id=r.response_term_id
+    LEFT JOIN odses_data_file d ON d.batch=r.batch AND d.id=r.data_file_id
+"""
+THRESHOLDS = "ODSES · Архивные нормативы"
+SUMMARIES = "ODSES · Сводки"
+
 ODSES = {
+    THRESHOLDS: (
+        ("Код", "Почва", "Объект", "Показатель", "Шкала", "Класс", "От", "До", "Единица",
+         "Включая нижнюю границу", "Включая верхнюю границу", "Фон", "Ячейка", "Источник",
+         "Требует проверки", "Примечание", "Ключ", "Редакция"),
+        """SELECT e.code,soil.label_ru,r.subject_label,t.label_ru,sc.title,r.class_label,
+                  r.lower,r.upper,r.unit,r.lower_inclusive,r.upper_inclusive,r.background_value,
+                  r.cell_ref,d.path,r.needs_review,r.review_note,r.id,r.batch""" + DERIVED_FROM + """
+           LEFT JOIN odses_scale_step step ON step.batch=r.batch AND step.id=r.scale_step_id
+           LEFT JOIN odses_scale sc ON sc.batch=step.batch AND sc.id=step.scale_id
+           WHERE r.kind='threshold' ORDER BY e.code,r.batch,soil.label_ru,r.subject_label,step.ord,r.id"""),
+    SUMMARIES: (
+        ("Код", "Почва", "Объект", "Показатель", "Вид сводки", "Значение", "Единица", "Формула",
+         "Ячейка", "Источник", "Исходные наблюдения", "Требует проверки", "Примечание", "Ключ", "Редакция"),
+        """SELECT e.code,soil.label_ru,r.subject_label,t.label_ru,
+                  CASE r.kind WHEN 'mean_over_levels' THEN 'Среднее по уровням'
+                              WHEN 'index' THEN 'Индекс' ELSE 'Не указан' END,
+                  r.value,r.unit,r.formula,r.cell_ref,d.path,
+                  (SELECT group_concat(origin, char(10)) FROM (
+                      SELECT o.id || ' · ' || coalesce(f.path,'') || ' · ' || coalesce(o.cell_ref,'') AS origin
+                      FROM odses_derived_result_source s
+                      JOIN odses_observation o ON o.batch=s.batch AND o.id=s.observation_id
+                      LEFT JOIN odses_data_file f ON f.batch=o.batch AND f.id=o.data_file_id
+                      WHERE s.batch=r.batch AND s.derived_result_id=r.id ORDER BY o.id)),
+                  r.needs_review,r.review_note,r.id,r.batch""" + DERIVED_FROM + """
+           WHERE r.kind IS NOT 'threshold' ORDER BY e.code,r.batch,r.id"""),
     equipment.REGISTRY: (equipment.UNIT_HEADERS, equipment.UNITS),
-    equipment.HISTORY: (equipment.HEADERS, equipment.USES + " ORDER BY s.recorded DESC,e.inventory_no"),
+    equipment.HISTORY: (equipment.HEADERS, equipment.USES + " ORDER BY s.recorded DESC,s.id DESC,e.inventory_no,e.id"),
     "ODSES · Опыты": (
         ("Код", "Название", "Цель", "Условия", "UUID", "Редакция"),
         """SELECT e.code,e.title,e.purpose,e.conditions_text,i.uuid,e.batch
@@ -16,9 +51,15 @@ ODSES = {
              ON i.batch=e.batch AND i.experiment_id=e.id ORDER BY e.code,e.batch"""),
     "ODSES · Наблюдения": (
         ("Код", "Вариант", "Показатель", "Значение", "Единица", "Ячейка", "Источник",
-         "Формула", "Делянка", "Требует проверки", "Редакция"),
+         "Формула", "Делянка", "Требует проверки", "Вид значения", "Уровень", "Ключ", "Редакция"),
         """SELECT e.code,c.source_label,t.label_ru,o.value,o.unit,o.cell_ref,d.path,
-                  o.derived_formula,o.plot_id,o.needs_review,o.batch
+                  o.derived_formula,o.plot_id,o.needs_review,
+                  CASE o.value_kind WHEN 'raw' THEN 'Первичное' WHEN 'derived' THEN 'Расчётное'
+                       WHEN 'normalized_to_control' THEN 'Нормировано к контролю'
+                       WHEN 'mean_parallel' THEN 'Среднее по параллелям'
+                       WHEN 'mean_plot' THEN 'Среднее по делянкам' ELSE 'Не указан' END,
+                  CASE o.aggregation_level WHEN 'plot' THEN 'Делянка' WHEN 'parallel' THEN 'Параллель'
+                       ELSE 'Неизвестен' END,o.id,o.batch
            FROM odses_observation o
            JOIN odses_experiment e ON e.batch=o.batch AND e.id=o.experiment_id
            JOIN odses_design_cell c ON c.batch=o.batch AND c.id=o.design_cell_id
