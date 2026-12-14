@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import unittest
 from contextlib import closing
@@ -5,7 +6,11 @@ from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import jsonschema
 from openpyxl import load_workbook
+from rdflib import Graph, Namespace, RDF, URIRef
+
+from labnoc.odses_receipt import export as receipt_document
 from labnoc import odses_exchange as exchange, odses_profiles as profiles, odses_review as reviews, workspace_pair as pair
 from labnoc.pilot_records import records, save_book
 
@@ -125,3 +130,40 @@ class Exchange(unittest.TestCase):
                                      {digest: "expert_confirmed", second: "not_checked"})
                     self.assertEqual({r[-1]: r[6] for r in versions if r[-2] == data[-1][0]},
                                      {digest: 0, second: 42})
+                self.check_documents(path, digest, second)
+
+    def check_documents(self, path, digest, second):
+        doc = receipt_document(path, digest)
+        contract = Path(__file__).resolve().parents[1] / "spec"
+        schema = json.loads((contract / "receipt.schema.json").read_bytes())
+        jsonschema.validate(doc, schema)
+        jsonschema.validate(json.loads((contract / "receipt.example.jsonld").read_bytes()), schema)
+        with patch.object(pair, "digest", return_value="0" * 64):
+            with self.assertRaisesRegex(ValueError, "Контрольная сумма"):
+                receipt_document(path, digest)
+        graph = Graph().parse(data=json.dumps(doc), format="json-ld")
+        result = Namespace("urn:labnoc:result:v1:")
+        ontology = Graph().parse(contract / "receipt.ttl", format="turtle")
+        for predicate in set(graph.predicates()):
+            if str(predicate).startswith(str(result)):
+                self.assertIn((predicate, RDF.type, None), ontology)
+        entries = doc["observations"]
+        self.assertEqual(len(entries), 9)
+        self.assertEqual(entries[0]["value"], 0)
+        self.assertEqual(entries[0]["result:status"], "valid")
+        self.assertEqual([x["result:status"] for x in entries[0]["result:reviews"]], ["suspect", "valid"])
+        self.assertEqual(entries[1]["locations"][0]["cell"], "D3")
+        self.assertEqual(entries[1]["result:limit"], 0.5)
+        self.assertEqual(entries[1]["value"], "<0,50")
+        self.assertEqual({str(x) for x in graph.objects(None, result.kind)}, set(exchange.KINDS))
+        self.assertEqual(str(graph.value(URIRef(entries[5]["id"]), result.status)), "not_measured")
+        changed = receipt_document(path, second)["observations"][0]
+        self.assertEqual(changed["value"], 42)
+        self.assertNotEqual(entries[0]["id"], changed["id"])
+        self.assertEqual(changed["result:reviews"], [])
+        self.assertEqual(changed["result:outcome"], "not_checked")
+        with self.assertRaises(ValueError):
+            receipt_document(path, "0" * 64)
+        entries[2]["result:limit"] = 0
+        with self.assertRaises(jsonschema.ValidationError):
+            jsonschema.validate(doc, schema)

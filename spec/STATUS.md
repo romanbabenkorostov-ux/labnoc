@@ -241,3 +241,9 @@ python -m checks.verify_cca_observation $ccaReference --sources опыты
 |---|---|
 | soilcontrol-setup-x64.exe | AEE00D8BF8DAB32751132BC5233E1696148085DB0FAA3A78C94E96EB8E626569 |
 | soilcontrol-portable-x64.zip | 0FE8357605CE0B1D1B560C42C49A466A150242B7B08BA7526209E17DE596C3A5 |
+
+## 14.12.2026 · P1-01 · Возврат ODSES в JSON-LD
+
+Команда labnoc.odses_receipt работает из исходников, схема SQLite и установленная сборка 2026.12.14.4 не менялись. [Учебный возврат](receipt.example.jsonld) выпущен командой из временной базы. Проверены шесть видов значений, отказ перезаписи, JSON Schema, 118 утверждений RDF и соответствие терминов словарям receipt.ttl и provenance.ttl из локального профиля digital_shadow/.odses-order/odses. Полный двусторонний обмен ещё не проверен.
+
+Повтор проверки с RDFLib в окружении разработчика — `python -m unittest checks.verify_odses_exchange checks.verify_equipment checks.verify_order_return`. Семь тестов. Проверены две квитанции с одинаковыми ключами строк, две версии решения, даты приборов двух организаций и отказ при несовпадении SHA-256. Чистые стенды Windows остаются внешней зависимостью шага 6.

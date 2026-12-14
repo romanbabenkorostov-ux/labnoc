@@ -81,7 +81,12 @@ class Equipment(unittest.TestCase):
                 book[exchange.ENVIRONMENT]["C2"] = "Почва"
                 book[exchange.REACTION]["D2"] = 0
                 book.save(out)
-                self.assertTrue(exchange.receive(path, out))
+                digest = exchange.receive(path, out)
+                from labnoc.odses_receipt import export
+                devices = export(path, digest)["result:plannedEquipment"]
+                self.assertEqual({d["result:instrument"]["id"] for d in devices}, {"urn:uuid:" + a, "urn:uuid:" + b})
+                self.assertEqual({d["result:from"] for d in devices}, {"2025-03-01", "2025-03-03"})
+                self.assertEqual(len({d["result:organization"]["id"] for d in devices}), 2)
                 sheet.cell(sheet.max_row, 6).value = "Другая организация"
                 book.save(out)
                 with self.assertRaises(ValueError):

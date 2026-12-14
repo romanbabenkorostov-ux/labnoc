@@ -1,0 +1,203 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://raw.githubusercontent.com/romanbabenkorostov-ux/digital_shadow/main/odses/provenance.ttl#",
+    "id": "@id",
+    "type": "@type",
+    "series": {
+      "@type": "@id"
+    },
+    "previous": {
+      "@type": "@id"
+    },
+    "file": {
+      "@type": "@id"
+    },
+    "result": "urn:labnoc:result:v1:"
+  },
+  "type": "result:Receipt",
+  "recordedAt": "2026-12-14T12:18:09.502016+00:00",
+  "result:order": {
+    "id": "urn:uuid:01a2747d-28db-74b9-ba8e-c843f239a44f"
+  },
+  "sources": [
+    {
+      "id": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b",
+      "type": "SourceFile",
+      "sha256": "2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b"
+    }
+  ],
+  "result:method": "Метод 1",
+  "observations": [
+    {
+      "id": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b#f16f6c5e-5c73-5afd-ac94-637a69f27dd4",
+      "type": "Observation",
+      "result:row": {
+        "id": "urn:uuid:f16f6c5e-5c73-5afd-ac94-637a69f27dd4"
+      },
+      "result:variant": "Доза",
+      "result:plot": 1,
+      "result:sample": "1-1",
+      "result:parallel": 1,
+      "indicator": "Фосфор",
+      "unit": "мг/кг",
+      "value": 0,
+      "reason": null,
+      "result:kind": "numeric",
+      "result:qualifier": "=",
+      "locations": [
+        {
+          "type": "Locator",
+          "file": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b",
+          "sheet": "Реакция-эффекты",
+          "cell": "D2"
+        }
+      ],
+      "result:reviews": [],
+      "result:outcome": "not_checked"
+    },
+    {
+      "id": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b#5ca8f346-81eb-53c2-a9b3-c790c5d3a5cf",
+      "type": "Observation",
+      "result:row": {
+        "id": "urn:uuid:5ca8f346-81eb-53c2-a9b3-c790c5d3a5cf"
+      },
+      "result:variant": "Доза",
+      "result:plot": 1,
+      "result:sample": "1-1",
+      "result:parallel": 2,
+      "indicator": "Фосфор",
+      "unit": "мг/кг",
+      "value": "<0,50",
+      "reason": null,
+      "result:kind": "upperBound",
+      "result:qualifier": "<",
+      "result:limit": 0.5,
+      "locations": [
+        {
+          "type": "Locator",
+          "file": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b",
+          "sheet": "Реакция-эффекты",
+          "cell": "D3"
+        }
+      ],
+      "result:reviews": [],
+      "result:outcome": "not_checked"
+    },
+    {
+      "id": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b#4282d78d-176b-5d5d-aaf4-6dcd3e870bf0",
+      "type": "Observation",
+      "result:row": {
+        "id": "urn:uuid:4282d78d-176b-5d5d-aaf4-6dcd3e870bf0"
+      },
+      "result:variant": "Доза",
+      "result:plot": 1,
+      "result:sample": "1-1",
+      "result:parallel": 3,
+      "indicator": "Фосфор",
+      "unit": "мг/кг",
+      "value": "<LOD",
+      "reason": null,
+      "result:kind": "belowLOD",
+      "result:qualifier": "<",
+      "locations": [
+        {
+          "type": "Locator",
+          "file": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b",
+          "sheet": "Реакция-эффекты",
+          "cell": "D4"
+        }
+      ],
+      "result:reviews": [],
+      "result:outcome": "not_checked"
+    },
+    {
+      "id": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b#e7530e8b-d7dc-5ac7-a1a5-a75afcd54387",
+      "type": "Observation",
+      "result:row": {
+        "id": "urn:uuid:e7530e8b-d7dc-5ac7-a1a5-a75afcd54387"
+      },
+      "result:variant": "Доза",
+      "result:plot": 2,
+      "result:sample": "1-2",
+      "result:parallel": 1,
+      "indicator": "Фосфор",
+      "unit": "мг/кг",
+      "value": "<LOQ",
+      "reason": null,
+      "result:kind": "belowLOQ",
+      "result:qualifier": "<",
+      "locations": [
+        {
+          "type": "Locator",
+          "file": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b",
+          "sheet": "Реакция-эффекты",
+          "cell": "D5"
+        }
+      ],
+      "result:reviews": [],
+      "result:outcome": "not_checked"
+    },
+    {
+      "id": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b#2208a3f0-6350-58b6-ac26-82b05ac498bd",
+      "type": "Observation",
+      "result:row": {
+        "id": "urn:uuid:2208a3f0-6350-58b6-ac26-82b05ac498bd"
+      },
+      "result:variant": "Доза",
+      "result:plot": 2,
+      "result:sample": "1-2",
+      "result:parallel": 2,
+      "indicator": "Фосфор",
+      "unit": "мг/кг",
+      "value": "следы",
+      "reason": null,
+      "result:kind": "text",
+      "locations": [
+        {
+          "type": "Locator",
+          "file": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b",
+          "sheet": "Реакция-эффекты",
+          "cell": "D6"
+        }
+      ],
+      "result:reviews": [],
+      "result:outcome": "not_checked"
+    },
+    {
+      "id": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b#86fcd2d7-4c09-56e1-83e7-5452bb3d2ae5",
+      "type": "Observation",
+      "result:row": {
+        "id": "urn:uuid:86fcd2d7-4c09-56e1-83e7-5452bb3d2ae5"
+      },
+      "result:variant": "Доза",
+      "result:plot": 2,
+      "result:sample": "1-2",
+      "result:parallel": 3,
+      "indicator": "Фосфор",
+      "unit": "мг/кг",
+      "value": null,
+      "reason": "Нет пробы",
+      "result:kind": "missing",
+      "locations": [
+        {
+          "type": "Locator",
+          "file": "urn:sha256:2c533b86f3c77e31e9fc440f6eaf2ced73ff67ba4867fff026d07b0d424f1b8b",
+          "sheet": "Реакция-эффекты",
+          "cell": "D7"
+        }
+      ],
+      "result:reviews": [],
+      "result:outcome": "not_checked",
+      "result:status": "not_measured"
+    }
+  ],
+  "result:conditions": [
+    {
+      "environment": "Почва",
+      "result:actual": "Чернозём",
+      "reason": null
+    }
+  ],
+  "result:plannedEquipment": []
+}
