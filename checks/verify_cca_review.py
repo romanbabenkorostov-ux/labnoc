@@ -1,5 +1,5 @@
 """Проверка допуска результатов ODSES 4.1 в изолированном приёмнике CCA."""
-from contextlib import closing
+from contextlib import chdir, closing
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -15,7 +15,7 @@ def verify(cca):
     sys.path.insert(0, str(cca.resolve()))
     from core.soil_lab import db, template
 
-    with TemporaryDirectory() as tmp:
+    with TemporaryDirectory() as tmp, chdir(tmp):
         root = Path(tmp)
         local = pair.discover(root / "lab")
         catalog = root / "soil.sqlite"
@@ -103,6 +103,8 @@ def verify(cca):
                     location = trace(directory, record["iri"], catalog, local, out)
                     assert location["cell"] == f"Реакция-эффекты!D{i+2}"
                     assert location["sha256"] == digest and location["row"] == keys[i]
+                    assert location["template_origin"] == location["cca_origin"] == items[i]["origin"]
+                    assert location["origin_allows_analysis"]
                     assert location["current_review_version"] == items[i]["review_version"]
                     assert location["current_outcome"] == "expert_confirmed"
                 with patch.object(odses_review, "require_expert"):
