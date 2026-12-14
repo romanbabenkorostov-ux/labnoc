@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QProgressDialog, QInputD
 from labnoc import equipment, equipment_dialog, odses_trace, journey
 from labnoc import bundled_catalog, user_guide, odses_profiles, odses_exchange, odses_dialog
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
-from labnoc.pilot_records import SECTIONS, records, save_book
+from labnoc.pilot_records import QUESTIONS, SECTIONS, records, save_book
 
 
 class CatalogImport(QThread):
@@ -107,6 +107,11 @@ class Desktop(QWidget):
         self.issue_button.hide()
         self.issue_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.issue(self)))
         search_actions.addWidget(self.issue_button)
+        self.reply_button = QPushButton("История и ответ автора…")
+        self.reply_button.setObjectName("primary")
+        self.reply_button.hide()
+        self.reply_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.reply(self)))
+        search_actions.addWidget(self.reply_button)
         self.review_button = QPushButton("Решение эксперта по строке…")
         self.review_button.hide()
         self.review_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.review(self)))
@@ -238,7 +243,9 @@ class Desktop(QWidget):
         section = self.section.currentText()
         self.publish_button.setVisible(section in ("Опыты", SECTIONS[0], equipment.PASSPORTS,
                                                    equipment.HISTORY, odses_exchange.ORDERS))
+        self.reply_button.setVisible(section == QUESTIONS)
         self.section_hint = {
+            QUESTIONS: "Выберите вопрос. Откройте историю, чтобы прочитать ответы или записать новый со ссылкой на источник.",
             "Опыты": "Введите тему, например «маленький фосфор». Выберите карточку и нажмите «Экспорт HTML».",
             equipment.PASSPORTS: "Выберите опыт. Можно посмотреть источники или указать приборы и организацию на дату опыта.",
             odses_profiles.SECTION: "Выберите вариант. Проверьте расчёт класса или сравните условия по выбранной ячейке.",

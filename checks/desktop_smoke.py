@@ -89,6 +89,29 @@ def check_methods(window, root):
                 warn.assert_not_called()
                 assert {r[0] for r in window.visible} == {"Метод А", "Метод Б"}
             assert "Повторов — 1" in window.status.text()
+    from PySide6.QtWidgets import QPlainTextEdit, QDialogButtonBox
+    window.browse(pilot_records.QUESTIONS)
+    window.query.setText("Каков срок?")
+    assert len(window.visible) == 1
+
+    def write(dialog):
+        save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.Save)
+        assert not save.isEnabled()
+        dialog.findChild(QLineEdit).setText("Учебное письмо")
+        assert not save.isEnabled()
+        next(w for w in dialog.findChildren(QPlainTextEdit) if not w.isReadOnly()).setPlainText("Два дня")
+        assert save.isEnabled()
+        return QDialog.Accepted
+
+    with patch.object(QMessageBox, "warning") as warn:
+        window.table.selectRow(0)
+        with patch.object(QDialog, "exec", return_value=QDialog.Rejected):
+            window.reply_button.click()
+        assert window.visible[0][6] == 0
+        with patch.object(QDialog, "exec", write):
+            window.reply_button.click()
+        warn.assert_not_called()
+        assert window.visible[0][6] == 1 and not window.visible[0][5]
     window.home()
 
 
@@ -121,6 +144,15 @@ def check_journey(window, root):
                     widget.setPlainText("Контроль\nДоза 1")
                 elif not widget.toPlainText():
                     widget.setPlainText("Почва")
+            if "environment" in page.keys:
+                def describe(box):
+                    term, mode = box.findChildren(QComboBox)
+                    term.setEditText("Влажность")
+                    mode.setCurrentIndex(1)
+                    return QDialog.Accepted
+
+                with patch.object(QDialog, "exec", describe):
+                    page.findChild(QPushButton).click()
             for widget in page.findChildren(QSpinBox):
                 widget.setValue(2)
             assert page.isComplete()
@@ -152,6 +184,9 @@ def check_journey(window, root):
         assert window.section.currentText() == exchange.ORDERS
         with closing(load_workbook(root / (window.query.text() + ".xlsx"))) as book:
             assert book[exchange.REACTION].max_row == 9
+            assert list(book[exchange.ENVIRONMENT].values)[1:] == [
+                ("1", "Почва", None, None), ("2", "Влажность", None, None),
+                ("3", "Влажность, измерить", None, None)]
             assert book[exchange.REACTION]["H2"].value == "Азот"
             assert book[exchange.REACTION]["I2"].value == "мг/кг"
             assert dict(book[exchange.PASSPORT].values)["Методика"] == "Метод А"

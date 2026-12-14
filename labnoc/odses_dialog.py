@@ -2,14 +2,115 @@
 from contextlib import closing
 from pathlib import Path
 from . import workspace_pair as pair
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QLabel, QPushButton, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QLineEdit, QPlainTextEdit, QSpinBox)
 from . import odses_exchange as exchange, odses_profiles
 
 
+def condition(parent, field, planning):
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Условия опыта")
+    dialog.setMinimumWidth(530)
+    layout = QFormLayout(dialog)
+    name = QComboBox()
+    name.setEditable(True)
+    name.addItems(["", "Тип почвы", "Глубина отбора", "Влажность почвы", "Температура"])
+    name.lineEdit().setPlaceholderText("Выберите или впишите своё условие")
+    layout.addRow("Что важно?", name)
+    mode = QComboBox()
+    mode.addItems(["Задать значение", "Измерить в ходе опыта"] if planning else
+                  ["Искать по значению", "Искать только по названию"])
+    layout.addRow("Что сделать?", mode)
+    value = QLineEdit()
+    value.setPlaceholderText("Например, 0–20 см")
+    layout.addRow("Значение с единицей", value)
+    stage = QLineEdit()
+    stage.setPlaceholderText("Например, до посева")
+    layout.addRow("Когда (необязательно)", stage)
+    preview = QLabel()
+    preview.setTextFormat(Qt.TextFormat.PlainText)
+    preview.setWordWrap(True)
+    layout.addRow("Строка условия", preview)
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    add = buttons.button(QDialogButtonBox.Ok)
+    add.setText("Добавить условие")
+    buttons.button(QDialogButtonBox.Cancel).setText("Отмена")
+    layout.addRow(buttons)
+
+    def update():
+        value.setEnabled(mode.currentIndex() == 0)
+        term = name.currentText().strip()
+        detail = value.text().strip() if value.isEnabled() else ("измерить" if planning else "")
+        line = ", ".join(filter(None, (term, detail, stage.text().strip())))
+        duplicate = line in {s.strip() for s in field.toPlainText().splitlines()}
+        valid = term and (detail or not value.isEnabled())
+        preview.setText(("Уже добавлено" if duplicate else line) if valid else "Заполните обязательные поля")
+        add.setEnabled(bool(valid and not duplicate))
+
+    name.currentTextChanged.connect(update)
+    mode.currentIndexChanged.connect(update)
+    value.textChanged.connect(update)
+    stage.textChanged.connect(update)
+    update()
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    if dialog.exec() == QDialog.Accepted and add.isEnabled():
+        field.appendPlainText(preview.text())
+        field.setFocus()
+
+
+def reply(window):
+    from . import pilot_records
+
+    index = window.table.currentRow()
+    if index < 0:
+        raise ValueError("Выберите вопрос в таблице.")
+    row = window.visible[index]
+    with closing(pair.connect(window.path, True)) as db:
+        history = pilot_records.replies(db, row)
+    dialog = QDialog(window)
+    dialog.setWindowTitle("Что сообщил автор?")
+    dialog.resize(640, 470)
+    layout = QFormLayout(dialog)
+    log = QPlainTextEdit()
+    log.setReadOnly(True)
+    entries = [f"{row[0] or ''} · {row[1] or ''}\n{row[2]}"]
+    if row[5]:
+        entries.append("Исходный ответ\n" + row[5])
+    entries.extend(f"{stamp} UTC · {source}\n{text}" for stamp, source, text, _ in history)
+    log.setPlainText("\n\n".join(entries))
+    log.setAccessibleName("Вопрос и история ответов")
+    layout.addRow(log)
+    source = QLineEdit()
+    source.setPlaceholderText("Кто ответил, документ или дата письма")
+    layout.addRow("Источник", source)
+    answer = QPlainTextEdit()
+    answer.setTabChangesFocus(True)
+    layout.addRow("Ответ автора", answer)
+    layout.addRow(QLabel("Ответ дополнит историю. Статус вопроса и данные опыта сохранятся."))
+    buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+    save = buttons.button(QDialogButtonBox.Save)
+    save.setText("Добавить ответ")
+    buttons.button(QDialogButtonBox.Cancel).setText("Закрыть")
+    save.setEnabled(False)
+
+    def validate():
+        save.setEnabled(bool(source.text().strip() and answer.toPlainText().strip()))
+
+    source.textChanged.connect(validate)
+    answer.textChanged.connect(validate)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addRow(buttons)
+    if dialog.exec() == QDialog.Accepted:
+        pilot_records.add_reply(window.path, row, history, source.text(), answer.toPlainText())
+        window.refresh()
+        window.status.setText("Ответ добавлен в историю вопроса.")
+
+
 def form(window, title, labels, initial, action):
-    from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QWizard, QWizardPage, QLabel, QListWidget
+    from PySide6.QtWidgets import QWizard, QWizardPage, QListWidget
 
     dialog = QWizard(window)
     dialog.setWizardStyle(QWizard.WizardStyle.ClassicStyle)
@@ -79,6 +180,11 @@ def form(window, title, labels, initial, action):
             layout.labelForField(widget).setBuddy(widget)
             fields[key] = widget
             widget.textChanged.connect(page.completeChanged)
+
+        if "environment" in keys:
+            add = QPushButton("Добавить условие по подсказкам…")
+            add.clicked.connect(lambda: condition(dialog, fields["environment"], bool(initial)))
+            layout.addRow("", add)
 
         if initial and "method" in keys:
             with closing(pair.connect(window.path, True)) as db:
