@@ -156,6 +156,7 @@ class Desktop(QWidget):
         layout.addWidget(self.query)
         self.table = QTableWidget()
         self.table.setObjectName("data")
+        self.table.setTabKeyNavigation(False)
         self.table.setAlternatingRowColors(True)
         self.table.setShowGrid(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -290,6 +291,7 @@ class Desktop(QWidget):
 
     def refresh(self):
         section = self.section.currentText()
+        self.table.setAccessibleName(section)
         self.publish_button.setVisible(section in ("Опыты", SECTIONS[0], equipment.PASSPORTS,
                                                    equipment.HISTORY, odses_exchange.ORDERS))
         self.results_button.setVisible(section == odses_exchange.ORDERS)
