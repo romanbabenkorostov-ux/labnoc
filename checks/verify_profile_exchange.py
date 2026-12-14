@@ -12,7 +12,8 @@ from openpyxl import Workbook, load_workbook
 
 from checks.verify_receipt import SPEC, verify as verify_receipt
 from checks.verify_work_order import example
-from labnoc import work_profile
+from checks.verify_replication import replication_example
+from labnoc import measurement_book, work_profile
 
 
 def check_contract(profile):
@@ -69,6 +70,13 @@ def verify(repo):
     with closing(load_workbook(stream)) as book:
         assert work_profile.read(book) == reference
         work_profile.verify(book, reference)
+        rows = reference["lab:rows"]
+        if not rows or any("lab:determination" not in row for row in rows):
+            raise ValueError("Для сверки нужен учебный пример digital_shadow с разметкой определений")
+        entries = [{k.removeprefix("lab:"): v for k, v in row["lab:determination"].items()} for row in rows]
+        measurement_book.validate_plan(rows[0]["lab:variant"], len(rows), entries)
+        counts = measurement_book.replication_counts(entries)
+        assert counts["experimental_units"] == 1 and counts["determinations"] == 2
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         workbook = root / "training.xlsx"
@@ -79,6 +87,15 @@ def verify(repo):
             assert data["lab:design"]["id"] == "urn:sha256:" + revision
             assert [r["id"][9:] for r in data["lab:rows"]] == [row[0] for row in list(book["Результаты"].values)[1:]]
         exported = root / "training.jsonld"
+        exported.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        run([sys.executable, checker, exported], check=True)
+        nested = root / "replication"
+        nested.mkdir()
+        _, output, entries = replication_example(nested)
+        with closing(load_workbook(output)) as book:
+            data = work_profile.read(book)
+            assert [r["lab:determination"] for r in data["lab:rows"]] == [
+                {"lab:" + k: v for k, v in entry.items()} for entry in entries]
         exported.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         run([sys.executable, checker, exported], check=True)
 
