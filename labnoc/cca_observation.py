@@ -32,6 +32,11 @@ def observation_fields(document, binding, demo):
     if len(matches) != 1:
         raise ValueError("Требуется одна измеренная строка с указанным ключом")
     row = matches[0]
+    reg = "LN-" + str(UUID(binding["row"].removeprefix("urn:uuid:"))) + "-" + str(UUID(binding["receipt"].removeprefix("urn:uuid:")))
+    return fields_for_row(row, binding, demo, reg)
+
+
+def fields_for_row(row, binding, demo, reg):
     for key in ("analyte_code", "method_code", "project_code"):
         if not isinstance(binding.get(key), str) or not binding[key].strip():
             raise ValueError(f"В привязке требуется поле {key}")
@@ -46,19 +51,49 @@ def observation_fields(document, binding, demo):
             or not all(type(v) in (float, int) and math.isfinite(v) for v in (top, bottom))
             or not 0 <= top < bottom):
         raise ValueError("Проверьте номер делянки и границы слоя")
-    reg = "LN-" + str(UUID(binding["row"].removeprefix("urn:uuid:"))) + "-" + str(UUID(binding["receipt"].removeprefix("urn:uuid:")))
     return dict(reg_no=reg, plot_no=binding["plot_no"], sampled_on=date.fromisoformat(binding["date"]).isoformat(),
                   depth_top_cm=top, depth_bottom_cm=bottom, analyte_code=binding["analyte_code"],
                   value=value, unit=row["unit"], qualifier=qualifier, method=binding["method_code"],
                   data_origin=binding["origin"])
 
 
-def write_observation(document, binding, template, output, *, demo=False, catalog=None):
+def reviewed_rows(database, bindings):
+    from . import odses_receipt, odses_review
+
+    digest = bindings[0]["receipt"].removeprefix("urn:sha256:")
+    doc = odses_receipt.export(database, digest)
+    observations = {r["result:row"]["id"]: r for r in doc["observations"]}
+    rows = []
+    for item in bindings:
+        if item["receipt"] != doc["sources"][0]["id"] or item["row"] not in observations:
+            raise ValueError("Ключ строки или квитанция не совпадает с выбранным возвратом")
+        row = observations[item["row"]]
+        if row.get("result:status") != "valid" or row["result:outcome"] != "expert_confirmed":
+            raise ValueError("Для передачи в CCA требуется подтверждённое экспертом достоверное значение")
+        review = row["result:reviews"][-1]
+        version = review["result:version"]
+        if (type(item.get("review_version")) is not int or item["review_version"] != version
+                or review["author"] != "expert:" + odses_review.GROUP):
+            raise ValueError("Проверьте версию и роль эксперта в последнем решении")
+        key = str(UUID(item["row"].removeprefix("urn:uuid:")))
+        fields = fields_for_row({**row, "result:method": doc["result:method"]}, item, False,
+                                f"LN41-{key}-{digest}")
+        fields["note"] = f"ODSES 4.1 · valid · expert_confirmed · версия {version} · {review['recordedAt']}"
+        rows.append(fields)
+    return rows
+
+
+def write_observation(document, binding, template, output, *, demo=False, catalog=None, odses41=False):
     batch = isinstance(binding, list)
     bindings = binding if batch else [binding]
     if not bindings:
         raise ValueError("Ведомость требует хотя бы одну привязку")
-    rows = [observation_fields(document, item, demo) for item in bindings]
+    if odses41:
+        if demo or catalog is None:
+            raise ValueError("Для ODSES 4.1 нужен каталог CCA и рабочее происхождение")
+        rows = reviewed_rows(document, bindings)
+    else:
+        rows = [observation_fields(document, item, demo) for item in bindings]
     if catalog is not None:
         with closing(sqlite3.connect(Path(catalog).resolve().as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
@@ -106,6 +141,8 @@ if __name__ == "__main__":
         parser.add_argument(key, type=Path)
     parser.add_argument("--demo", action="store_true", help="Учебная ведомость для изолированной базы CCA")
     parser.add_argument("--catalog", type=Path, help="Сверить коды, названия и единицу со снимком soil_lab SQLite")
+    parser.add_argument("--odses41", action="store_true", help="Первый аргумент — SQLite ЛабНОЦ с журналом решений")
     args = parser.parse_args()
-    print(write_observation(json.loads(args.document.read_bytes()), json.loads(args.binding.read_bytes()),
-                            args.template, args.output, demo=args.demo, catalog=args.catalog))
+    document = args.document if args.odses41 else json.loads(args.document.read_bytes())
+    print(write_observation(document, json.loads(args.binding.read_bytes()), args.template, args.output,
+                            demo=args.demo, catalog=args.catalog, odses41=args.odses41))

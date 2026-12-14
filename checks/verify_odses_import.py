@@ -66,12 +66,52 @@ def verify(package, sources, plan):
                 assert saved[0] == headers and len(saved) == len(rows) + 1
                 assert [r[-2:] for r in saved[1:]] == [r[-2:] for r in rows]
         print("522 наблюдения, 100 интервалов, 9 средних, 27 исходных ссылок, две выгрузки XLSX")
+        from labnoc import odses_trace
+        passports = pilot_records.records(second, "ODSES · Опыты")[1]
+        links = set()
+        totals = Counter()
+        for passport in passports:
+            code, _, pages = odses_trace.read(second, "ODSES · Опыты", passport)
+            assert code == passport[0]
+            for title, (headers, rows) in pages.items():
+                assert all(len(r) == len(headers) and r[-1] == passport[-1] for r in rows)
+                totals[title] += len(rows)
+            links.update(pages["Связи опыта"][1])
+            assert all(r[6] and r[7] and len(r[-2]) == 64 for r in pages["Адреса результатов"][1])
+        assert totals == {"Связи опыта": 36, "Адреса результатов": 631, "Исходные наблюдения": 27}
+        assert len(links) == 18 and all(r[1] == "Входит в" for r in links)
+        for row in pilot_records.records(second, pilot_records.SUMMARIES)[1]:
+            _, _, pages = odses_trace.read(second, pilot_records.SUMMARIES, row)
+            assert len(pages["Адреса результатов"][1]) == 1
+            inputs = pages["Исходные наблюдения"][1]
+            assert len(inputs) == 3 and all(r[1] == row[-2] for r in inputs)
+            assert isclose(sum(r[5] for r in inputs) / 3, row[5])
+        _, _, pages = odses_trace.read(second, odses_trace.OBSERVATIONS, observations[0])
+        assert [r[2] for r in pages["Адреса результатов"][1]] == [observations[0][-2]]
+        try:
+            odses_trace.read(second, odses_trace.OBSERVATIONS, (*observations[0][:-1], "wrong"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Принята неверная редакция")
+        print("Проверены 18 связей, 631 адрес и 27 исходных наблюдений.")
         records = cooperation.profiles(second)
         assert len(records) == 6 and records == cooperation.profiles(first)
         assert all(set(r) == {"uuid", *cooperation.FIELDS} for r in records)
         public = cooperation.payload(records).decode()
         for private in ("наиболее токсичный", "assumed_plot", "needs_review", "Лист1!", "16.2"):
             assert private not in public
+        # Учебная связь только во временной базе. Её направление одинаково в обоих паспортах.
+        with closing(pair.connect(second)) as db, db:
+            db.execute("""INSERT INTO odses_experiment_link(batch,from_id,to_id,relation,comment)
+                SELECT a.batch,a.id,b.id,'continues','Учебная связь'
+                FROM odses_experiment a JOIN odses_experiment b ON a.batch=b.batch
+                WHERE a.code='1.5.2' AND b.code='1.5.3'""")
+        for passport in passports:
+            _, _, pages = odses_trace.read(second, "ODSES · Опыты", passport)
+            declared = [r[:3] for r in pages["Связи опыта"][1] if r[6] == "Учебная связь"]
+            expected = [("1.5.2", "Продолжает", "1.5.3")] if passport[0] in ("1.5.2", "1.5.3") else []
+            assert declared == expected
         print("Проверены откат, повторная загрузка, слияние, внешние ключи и публичные карточки.")
 
 
