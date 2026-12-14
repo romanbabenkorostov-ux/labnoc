@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 from openpyxl import load_workbook
 
 from labnoc import report21, report2025, workspace_pair as pair
+from labnoc.chart_check2025 import CHART
 from labnoc.portable_html import read_package, register_html
 
 
@@ -88,6 +89,32 @@ def verify(report, folder):
                 counts[block] += 1
             assert counts == report2025.EXPECTED
             print(sum(counts.values()), "адресов и", len(objects), "объектов")
+
+        page = report2025.publish(db, report, root / "charts", charts=True)
+        report2025.publish(db, report, root / "charts-again", charts=True)
+        with closing(pair.connect(db, True)) as conn, ZipFile(report) as archive, closing(
+                load_workbook(page.with_suffix(".xlsx"))) as book:
+            assert conn.execute("SELECT count(*) FROM odses_review_question").fetchone() == (count + 5,)
+            address, = conn.execute("SELECT entity_id FROM odses_review_question WHERE question=?",
+                                    (report2025.DUPLICATE,)).fetchone()
+            assert "chart17.xml" in address and "chart18.xml" in address
+            assert book.active.max_row == 73
+            for row in list(book.active.values)[1:]:
+                number, block, idx, point = row[:4]
+                member, digest, name, mode, cell, unit, plus, minus = row[12:]
+                xml = archive.read(member)
+                assert report21.sha(xml) == digest
+                series = list(ET.fromstring(xml).iter(CHART + "ser"))[idx]
+                for path, expected in (("val", row[8]), ("cat", row[5]), ("errBars/plus", plus),
+                                       ("errBars/minus", minus)):
+                    field = series.find("/".join(CHART + part for part in path.split("/")))
+                    assert field.findtext(f".//{CHART}pt[@idx='{point}']/{CHART}v") == expected
+                alias = f"report25-b{block}-r{idx}-c{point}.html"
+                data, = conn.execute("SELECT content FROM html_package WHERE filename=?", (alias,)).fetchone()
+                obs, = read_package(data)["lab:elementaryExperiment"]["lab:observations"]
+                assert obs["lab:role"] == "chart" and obs["lab:value"] == row[8]
+                assert member in obs["lab:address"] and cell in obs["lab:address"]
+            print("72 точки сверены с XML, повторный выпуск проверен")
 
 
 if __name__ == "__main__":

@@ -136,7 +136,7 @@ def entries(block, rows):
             yield n, col, role, variant, group, indicator, row[col - 1], notes
 
 
-KINDS = {"summary": "Сводное значение", "environment": "Характеристика среды", "design": "Вариант опыта",
+KINDS = {"chart": "Точка диаграммы DOCX", "summary": "Сводное значение", "environment": "Характеристика среды", "design": "Вариант опыта",
          "image": "Запись с изображения", "material": "Параметр образца",
          "method": "Параметр методики", "publication": "Опубликованное значение", "reference": "Справочные данные",
          "coefficient": "Производный коэффициент", "regression": "Параметр регрессии"}
@@ -199,6 +199,12 @@ def early_entries(table, body, archive):
 
 
 def questions(records):
+    if records and records[0][2][2] == "chart":
+        for note in dict.fromkeys(note for _, _, row in records for note in row[-1]):
+            figures = dict.fromkeys(f"{data['number']} · блок {block} · {data['Часть DOCX']}"
+                                    for data, block, row in records if note in row[-1])
+            yield "2025.small", "Отчёт 2025 · " + " / ".join(figures) + " · ряды 0–1 · точки 0–3", note
+        return
     grouped = {}
     for table, block, record in records:
         n, col, *_, notes = record
@@ -274,8 +280,11 @@ def publish_records(database, report, directory, records, catalog, heading, shee
         register_questions(db, sources[0]["sha256"], records)
         sheet = book.active
         sheet.title = sheet_name
-        sheet.append(("Таблица", "Блок", "Строка", "Столбец", "Вид", "Вариант, образец или ПАУ",
-                      "Группа", "Показатель", "Исходная запись", "Вопрос автору", "UUID", "SHA-256 DOCX"))
+        charts = records[0][2][2] == "chart"
+        coordinates = ("Рисунок", "Блок", "Ряд idx", "Точка idx") if charts else ("Таблица", "Блок", "Строка", "Столбец")
+        extra = tuple(k for k in records[0][0] if k not in ("number", "caption")) if charts else ()
+        sheet.append((*coordinates, "Вид", "Вариант, образец или ПАУ",
+                      "Группа", "Показатель", "Исходная запись", "Вопрос автору", "UUID", "SHA-256 DOCX", *extra))
         for table, block, record in records:
             n, col, role, variant, group, indicator, value, notes = record
             note = " ".join(notes)
@@ -284,8 +293,11 @@ def publish_records(database, report, directory, records, catalog, heading, shee
             uid = ensure(db, alias)
             kind = KINDS[role]
             sheet.append((number, block, n, col, kind, variant, group, indicator, value, note, uid,
-                          sources[0]["sha256"]))
+                          sources[0]["sha256"], *(table[k] for k in extra)))
             where = f"Таблица {number} · блок {block} · строка {n} · столбец {col}"
+            if charts:
+                where = f"Рисунок {number} · блок {block} · ряд {n} · точка {col}"
+                where += "".join(f" · {k} {table[k]}" for k in extra)
             if role == "image":
                 figure, = table["figures"]
                 where += f" · {figure['member']} · строка данных · SHA-256 {figure['sha256']}"
@@ -294,7 +306,7 @@ def publish_records(database, report, directory, records, catalog, heading, shee
             body = ('<!doctype html><html lang="ru"><meta charset="utf-8"><body>'
                     f'<h1>{escape(title)}</h1><p>{escape(table["caption"])}</p>'
                     f'<table><tr><th>Вид</th><th>Запись Word</th><th>Адрес</th></tr>'
-                    f'<tr><td>{kind}</td><td>{escape(value)}</td><td>{where}</td></tr></table>'
+                    f'<tr><td>{kind}</td><td>{escape(value)}</td><td>{escape(where)}</td></tr></table>'
                     f'<p>{escape(report.name)} · SHA-256 {sources[0]["sha256"]}</p>')
             if note:
                 body += f"<h2>Вопрос автору</h2><p>{escape(note)}</p>"
@@ -309,6 +321,8 @@ def publish_records(database, report, directory, records, catalog, heading, shee
         sheet.freeze_panes = "E2"
         sheet.auto_filter.ref = sheet.dimensions
         for col, width in zip("ABCDEFGHIJKL", (13, 10, 10, 11, 30, 33, 18, 54, 25, 75, 40, 68)):
+            sheet.column_dimensions[col].width = width
+        for col, width in zip("MNOPQRST" if charts else "", (30, 68, 40, 15, 23, 36, 24, 24)):
             sheet.column_dimensions[col].width = width
         if objects:
             index = book.create_sheet("Рисунки и формулы")
