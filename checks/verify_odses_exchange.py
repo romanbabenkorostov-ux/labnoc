@@ -140,6 +140,8 @@ class Exchange(unittest.TestCase):
                 book.save(output)
                 with self.assertRaisesRegex(ValueError, "SHA-256"):
                     verify_receipt(original, workbook=output)
+                with self.assertRaisesRegex(ValueError, "изменилась"):
+                    exchange.receive(path, output, expected_digest=digest)
                 second = exchange.receive(path, output)
                 self.assertNotEqual(second, digest)
                 sheet["A2"] = sheet["A3"].value

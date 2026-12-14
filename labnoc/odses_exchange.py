@@ -199,8 +199,10 @@ def check(database, source):
             return counts, issues
 
 
-def receive(database, source):
+def receive(database, source, *, expected_digest=None):
     content = source.read_bytes()
+    if expected_digest is not None and pair.digest(content) != expected_digest:
+        raise ValueError("Книга изменилась после проверки. Проверьте её ещё раз.")
     with closing(load_workbook(BytesIO(content))) as book:
         if REACTION not in book.sheetnames:
             return None
