@@ -4,7 +4,7 @@ import sqlite3
 from contextlib import closing
 
 from openpyxl import Workbook
-from . import equipment, odses_profiles, odses_exchange, odses_review
+from . import equipment, odses_profiles, odses_exchange, odses_review, method_drafts
 
 DERIVED_FROM = """
     FROM odses_derived_result r
@@ -18,10 +18,15 @@ SUMMARIES = "ODSES · Сводки"
 
 ODSES = {
     "ODSES · Методики": (
-        ("Методика", "Показатель", "Единица", "Документ", "Описание", "Класс оборудования", "Ключ", "Редакция"),
+        method_drafts.HEADERS,
         """SELECT m.title,t.label_ru,m.unit,m.standard_ref,m.description,m.equipment_class,m.id,m.batch
            FROM odses_method m LEFT JOIN odses_ontology_term t ON t.id=m.result_term_id AND t.batch=m.batch
            ORDER BY m.title,m.batch,m.id"""),
+    method_drafts.SECTION: (
+        (*method_drafts.FIELDS, "Источник", "Адрес", "SHA-256 файла", "Код карточки"),
+        """SELECT d.title,d.indicator,d.unit,d.document,d.description,d.equipment_class,d.method_key,d.edition,
+                  d.details,d.question,o.filename,o.address,o.digest,d.id
+           FROM method_draft d JOIN method_origin o ON d.id=o.draft ORDER BY d.title,d.indicator,d.id,o.filename,o.address"""),
     THRESHOLDS: (
         ("Код", "Почва", "Объект", "Показатель", "Шкала", "Класс", "От", "До", "Единица",
          "Включая нижнюю границу", "Включая верхнюю границу", "Фон", "Ячейка", "Источник",
@@ -79,7 +84,9 @@ ODSES = {
            UNION ALL SELECT s.title,e.inventory_no,q.question,'автор',q.status,q.answer,s.id
            FROM equipment_question q JOIN equipment_affiliation a ON a.id=q.affiliation_id
            JOIN equipment_unit e ON e.id=a.unit_id JOIN equipment_use u ON u.affiliation_id=a.id
-           JOIN equipment_set s ON s.id=u.set_id ORDER BY 1,2"""),
+           JOIN equipment_set s ON s.id=u.set_id
+           UNION ALL SELECT d.title,d.method_key,q.question,'автор',q.status,q.answer,d.id
+           FROM method_question q JOIN method_draft d ON d.id=q.draft ORDER BY 1,2"""),
 }
 SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК", *ODSES, odses_profiles.SECTION, odses_profiles.HISTORY, odses_exchange.ORDERS, odses_exchange.RETURNS, odses_review.HISTORY)
 

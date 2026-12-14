@@ -80,6 +80,30 @@ def form(window, title, labels, initial, action):
             fields[key] = widget
             widget.textChanged.connect(page.completeChanged)
 
+        if initial and "method" in keys:
+            with closing(pair.connect(window.path, True)) as db:
+                choices = db.execute("""SELECT m.title,t.label_ru,m.unit,m.standard_ref,'Пакет ODSES'
+                    FROM odses_method m JOIN odses_ontology_term t
+                    ON t.batch=m.batch AND t.id=m.result_term_id
+                    UNION SELECT title,indicator,unit,document,'Черновик' FROM method_draft
+                    ORDER BY 1,2""").fetchall()
+            if choices:
+                methods = QComboBox()
+                methods.setAccessibleName("Заполнить по методике")
+                methods.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                methods.addItem("Выбрать методику для заполнения трёх полей…")
+                for name, indicator, unit, doc, origin in choices:
+                    methods.addItem(f"{origin} · {name} · {indicator} · {unit} · {doc or 'нет документа'}")
+
+                def apply_method(index):
+                    if index:
+                        for k, value in zip(("method", "indicator", "unit"), choices[index - 1][:3]):
+                            fields[k].setText(value or "")
+                        methods.setCurrentIndex(0)
+
+                methods.activated.connect(apply_method)
+                layout.insertRow(2, "Метод, показатель и единица", methods)
+
         if not initial and i == 1:
             with closing(pair.connect(window.path, True)) as db:
                 names = [name for name, in db.execute("""

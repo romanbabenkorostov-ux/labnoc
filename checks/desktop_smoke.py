@@ -44,9 +44,57 @@ def check_demo(window, root):
         assert not any(c.value for c in sheet[7]) and book["Бланк"]["D4"].value is None
 
 
+def check_methods(window, root):
+    from contextlib import closing
+    from PySide6.QtWidgets import QDialog, QLineEdit, QMessageBox, QPushButton, QWizard
+    from labnoc import method_drafts, pilot_records
+
+    def choose(label):
+        next(b for b in window.questions.widget().findChildren(QPushButton)
+             if b.accessibleName() == label).click()
+
+    def fill(dialog):
+        dialog.restart()
+        page = dialog.currentPage()
+        assert not page.isComplete()
+        for field, value in zip(page.findChildren(QLineEdit), ("Метод А", "Азот", "мг/кг"), strict=True):
+            field.setText(value)
+        assert page.isComplete()
+        dialog.next()
+        dialog.back()
+        assert dialog.currentPage().isComplete()
+        dialog.next()
+        dialog.next()
+        return QDialog.Accepted
+
+    choose("Описать методику")
+    with patch.object(QMessageBox, "warning") as warn, patch.object(QWizard, "exec", fill):
+        with patch.object(QDialog, "exec", return_value=QDialog.Rejected):
+            choose("Ввести методику")
+        assert not pilot_records.records(window.path, method_drafts.SECTION)[1]
+        with patch.object(QDialog, "exec", return_value=QDialog.Accepted):
+            choose("Ввести методику")
+            warn.assert_not_called()
+            assert window.section.currentText() == method_drafts.SECTION and len(window.visible) == 1
+            path = root / "Карточки.xlsx"
+            with closing(load_workbook(root / "Демо.xlsx")) as book:
+                sheet = book["Справочник"]
+                sheet["A7"], sheet["B7"], sheet["C7"] = "Метод Б", "Калий", "мг/кг"
+                book["Бланк"]["D12"] = "Каков срок?"
+                book.save(path)
+            for _ in range(2):
+                window.back.click()
+                with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
+                    choose("Загрузить из Excel")
+                warn.assert_not_called()
+                assert {r[0] for r in window.visible} == {"Метод А", "Метод Б"}
+            assert "Повторов — 1" in window.status.text()
+    window.home()
+
+
 def check_journey(window, root):
     from contextlib import closing
-    from PySide6.QtWidgets import (QDialog, QLineEdit, QMessageBox, QPlainTextEdit,
+    from PySide6.QtWidgets import (QComboBox, QDialog, QLineEdit, QMessageBox, QPlainTextEdit,
                                    QPushButton, QSpinBox, QWizard)
     from labnoc import odses_exchange as exchange, odses_profiles as profiles
 
@@ -61,6 +109,10 @@ def check_journey(window, root):
             page = dialog.currentPage()
             if i == 0:
                 assert not page.isComplete()
+            if len(dialog.pageIds()) == 4 and i == 1:
+                methods = page.findChild(QComboBox)
+                assert "Черновик" in methods.itemText(1)
+                methods.activated.emit(1)
             for widget in page.findChildren(QLineEdit):
                 if widget.accessibleName() and not widget.text():
                     widget.setText("Учебный пример")
@@ -100,6 +152,9 @@ def check_journey(window, root):
         assert window.section.currentText() == exchange.ORDERS
         with closing(load_workbook(root / (window.query.text() + ".xlsx"))) as book:
             assert book[exchange.REACTION].max_row == 9
+            assert book[exchange.REACTION]["H2"].value == "Азот"
+            assert book[exchange.REACTION]["I2"].value == "мг/кг"
+            assert dict(book[exchange.PASSPORT].values)["Методика"] == "Метод А"
     window.home()
 
 
@@ -183,6 +238,7 @@ def run(window, directory, restart):
         demo.mkdir()
         check_demo(window, demo)
         window.open_database(db)
+        check_methods(window, demo)
         check_journey(window, demo)
         window.section.setCurrentText(SECTIONS[0])
         window.query.setText("Cu")

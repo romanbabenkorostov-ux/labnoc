@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QPushButton, QS
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from . import equipment, odses_dialog, odses_exchange as exchange, odses_profiles as profiles, user_guide
+from . import method_dialog, method_drafts
 
 
 STYLE = """
@@ -144,11 +145,15 @@ def routes(w):
             ("Уже в базе", "Открыть возвраты, сверить значения и решения эксперта.", open_section(exchange.RETURNS)),
             ("В книге «Результаты»", "Принять задание с отдельным листом «Результаты».", w.receive_legacy),
             ("В архиве принятых книг", "Посмотреть ранее принятые строки листа «Результаты».", open_section("Принятые результаты"))]),
-        "methods": ("Что нужно для методики?", "Учебные файлы можно сохранить без подключения к базе.", [
+        "methods": ("Что нужно для методики?", "Новые записи сохраняются как черновики. Пример и бланк доступны без базы.", [
+            ("Ввести методику", "Ответить на три вопроса и проверить карточку перед записью.", lambda: method_dialog.collect(w)),
+            ("Загрузить из Excel", "Проверить заполненный справочник или подробный бланк.", lambda: method_dialog.collect(w, True)),
             ("Посмотреть пример", "Сохранить HTML с демоданными и встроенной книгой.", lambda: user_guide.export_demo(w, QUrl("demo:html"))),
             ("Заполнить бланк", "Сохранить XLSX. На листе «Справочник» начните со строки 7.", lambda: user_guide.export_demo(w, QUrl("demo:xlsx"))),
             ("Найти методику", "Сверить название, показатель, документ и единицу.", open_section("ODSES · Методики")),
-            ("Подобрать приборы", "Открыть опыты и указать организацию на дату измерений.", open_section(equipment.PASSPORTS))]),
+            ("Мои черновики", "Просмотреть записи и выгрузить выборку для согласования.", open_section(method_drafts.SECTION)),
+            ("Подобрать приборы", "Открыть опыты и указать организацию на дату измерений.", open_section(equipment.PASSPORTS)),
+            ("Вопросы авторам", "Сверить недостающие сведения и разночтения.", open_section("ODSES · Вопросы авторам"))]),
     }
 
 
@@ -163,7 +168,7 @@ class Questions(QScrollArea):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.art.setVisible(self.width() >= 920)
+        self.art.setVisible(self.width() >= 920 and self.topic != "methods")
 
     def show_topic(self, topic):
         title, hint, choices = self.routes[topic]
@@ -171,7 +176,7 @@ class Questions(QScrollArea):
         page = QWidget()
         page.setObjectName("page")
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(38, 18, 38, 26)
+        layout.setContentsMargins(38, 12, 38, 20)
         layout.addStretch()
         header = QHBoxLayout()
         intro = QVBoxLayout()
@@ -180,7 +185,7 @@ class Questions(QScrollArea):
         intro.addWidget(text(hint, "hint"))
         header.addLayout(intro, 1)
         self.art = drawing(FIELD, 330, 142)
-        self.art.setVisible(self.width() >= 920)
+        self.art.setVisible(self.width() >= 920 and topic != "methods")
         header.addWidget(self.art)
         layout.addLayout(header)
         layout.addSpacing(20)
@@ -193,6 +198,9 @@ class Questions(QScrollArea):
                 else:
                     self.window.guard(target)
             button = answer(name, note, target if isinstance(target, str) else topic, run)
+            if topic == "methods":
+                button.setMinimumHeight(86)
+                button.layout().setContentsMargins(16, 8, 16, 8)
             grid.addWidget(button, i // 2, i % 2)
         layout.addLayout(grid)
         layout.addStretch()
