@@ -77,6 +77,21 @@ def check_workbook(doc, path):
             raise ValueError("В квитанции пропущены строки XLSX")
 
 
+def check_result_values(doc, graph):
+    from rdflib import Literal, URIRef
+
+    context = doc["@context"]
+    for row in doc["observations"]:
+        node = URIRef(row["id"])
+        for key in ("value", "reason", "result:kind", "result:qualifier", "result:limit"):
+            prefix, _, term = key.rpartition(":")
+            predicate = URIRef(context[prefix or "@vocab"] + term)
+            expected = set() if row.get(key) is None else {Literal(row[key])}
+            if set(graph.objects(node, predicate)) != expected:
+                cell = row["locations"][0]["cell"]
+                raise ValueError(f"{cell} — поле {key} изменилось при чтении RDF")
+
+
 def check_profile(doc, profile):
     from rdflib import Graph, RDF, URIRef
 
@@ -106,6 +121,7 @@ def check_profile(doc, profile):
     missing = terms - set(vocabulary.subjects(RDF.type))
     if missing:
         raise ValueError(f"В словарях нет терминов {sorted(missing)}")
+    check_result_values(doc, graph)
     nodes = set(graph.subjects(RDF.type, URIRef(context["@vocab"] + "Observation")))
     if nodes != {URIRef(row["id"]) for row in doc["observations"]}:
         raise ValueError("Состав наблюдений изменился при чтении RDF")
