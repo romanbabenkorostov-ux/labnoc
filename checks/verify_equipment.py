@@ -43,7 +43,7 @@ class Equipment(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT count(*) FROM equipment_affiliation").fetchone()[0], 0)
             items = [(a, "ЮФУ", "", "", "Акт 1", "Анализ", "М", "1", "А"),
                      (b, "Партнёр", "2025-03-03", "2025-03-04", "Акт 2", "", "", "", "")]
-            first = eq.save(path, uid, "test", "2025-03-01", items)
+            first = eq.save(path, uid, "test", "2025-03-01", list(reversed(items)))
             with self.assertRaises(ValueError):
                 eq.save(path, uid, "test", "2025-03-01", items)
             with self.assertRaises(ValueError):
@@ -66,7 +66,11 @@ class Equipment(unittest.TestCase):
             hub = pair.discover(root / "hub")
             self.assertGreater(pair.merge(hub, path), 0)
             self.assertEqual(pair.merge(hub, path), 0)
-            self.assertEqual(pilot_records.records(hub, eq.HISTORY), pilot_records.records(path, eq.HISTORY))
+            history = pilot_records.records(path, eq.HISTORY)
+            self.assertEqual(pilot_records.records(hub, eq.HISTORY), history)
+            with closing(pair.connect(path, True)) as db:
+                self.assertEqual([r for r in history[1] if r[16] == first], eq.contents(db, first))
+            self.assertEqual([r[12] for r in history[1] if r[16] == first], sorted([a, b]))
             ref = odses_profiles.custom_profile("Доза", "Почва", None)
             search, _ = odses_profiles.search(path, ref, "Фосфор")
             with closing(pair.connect(path)) as db:
@@ -89,7 +93,14 @@ class Equipment(unittest.TestCase):
                 book.save(out)
                 digest = exchange.receive(path, out)
                 from labnoc.odses_receipt import export
-                devices = export(path, digest)["result:plannedEquipment"]
+                from checks.verify_receipt import verify
+                document = export(path, digest)
+                self.assertEqual(verify(document, path), 1)
+                devices = document["result:plannedEquipment"]
+                devices.append(devices[0])
+                with self.assertRaisesRegex(ValueError, "Повтор прибора"):
+                    verify(document)
+                devices.pop()
                 self.assertEqual({d["result:instrument"]["id"] for d in devices}, {"urn:uuid:" + a, "urn:uuid:" + b})
                 self.assertEqual({d["result:from"] for d in devices}, {"2025-03-01", "2025-03-03"})
                 self.assertEqual(len({d["result:organization"]["id"] for d in devices}), 2)

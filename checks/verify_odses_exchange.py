@@ -10,6 +10,7 @@ import jsonschema
 from openpyxl import load_workbook
 from rdflib import Graph, Namespace, RDF, URIRef
 
+from checks.verify_receipt import verify as verify_receipt
 from labnoc.odses_receipt import export as receipt_document
 from labnoc import odses_exchange as exchange, odses_profiles as profiles, odses_review as reviews, workspace_pair as pair
 from labnoc.pilot_records import records, save_book
@@ -136,8 +137,22 @@ class Exchange(unittest.TestCase):
         doc = receipt_document(path, digest)
         contract = Path(__file__).resolve().parents[1] / "spec"
         schema = json.loads((contract / "receipt.schema.json").read_bytes())
-        jsonschema.validate(doc, schema)
-        jsonschema.validate(json.loads((contract / "receipt.example.jsonld").read_bytes()), schema)
+        self.assertEqual(verify_receipt(doc, path), 9)
+        self.assertEqual(verify_receipt(json.loads((contract / "receipt.example.jsonld").read_bytes())), 6)
+        for field, value in (("id", "urn:sha256:wrong"), ("result:outcome", "rejected"),
+                             ("result:status", "invalid")):
+            with self.subTest(field=field), patch.dict(doc["observations"][0], {field: value}):
+                with self.assertRaises(ValueError):
+                    verify_receipt(doc)
+        with patch.dict(doc["observations"][1], {"result:limit": 1.0}):
+            with self.assertRaisesRegex(ValueError, "предел"):
+                verify_receipt(doc)
+        with patch.dict(doc["observations"][0], {"value": 42}):
+            with self.assertRaisesRegex(ValueError, "текущей выгрузки"):
+                verify_receipt(doc, path)
+        with patch.dict(doc["observations"][0]["locations"][0], {"cell": "D3"}):
+            with self.assertRaisesRegex(ValueError, "повтор"):
+                verify_receipt(doc)
         with patch.object(pair, "digest", return_value="0" * 64):
             with self.assertRaisesRegex(ValueError, "Контрольная сумма"):
                 receipt_document(path, digest)
