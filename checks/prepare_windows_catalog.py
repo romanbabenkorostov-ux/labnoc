@@ -42,6 +42,8 @@ def prepare(source, destination):
             historical.write_bytes(archive.read(entry["revision"].split(":")[-1]+"/"+name))
             if portable_html.register_html(database, historical) != entry["revision"]:
                 raise ValueError(f"Изменилась редакция {name}")
+    from labnoc import equipment
+    equipment.seed(database, Path("local/ОборудованиеЮФУ.xlsx"))
     pairs.adopt(database)
     from labnoc import cooperation
     import hashlib

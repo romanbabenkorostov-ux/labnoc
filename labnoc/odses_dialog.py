@@ -1,5 +1,7 @@
 """Поиск по условиям и выпуск книги из выбранной строки истории."""
+from contextlib import closing
 from pathlib import Path
+from . import workspace_pair as pair
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QLineEdit, QPlainTextEdit, QSpinBox)
 from . import odses_exchange as exchange, odses_profiles
@@ -27,6 +29,14 @@ def form(window, title, labels, initial, action):
         fields[key] = widget
         layout.addRow(label, widget)
     if initial:
+        sets = QComboBox()
+        sets.addItem("Без набора оборудования", None)
+        with closing(pair.connect(window.path, True)) as db:
+            for uid, title, used, recorded in db.execute(
+                    "SELECT id,title,used_on,recorded FROM equipment_set ORDER BY recorded DESC"):
+                sets.addItem(f"{used} · {title[:65]} · {recorded[:19]} · {uid}", uid)
+        sets.setCurrentIndex(max(0, sets.findData(initial.get("equipment_set"))))
+        layout.addRow("Оборудование опыта", sets)
         for key, label in (("plots", "Делянок на вариант"), ("parallels", "Параллелей на пробу")):
             widget = QSpinBox()
             widget.setRange(1, 100)
@@ -52,7 +62,9 @@ def form(window, title, labels, initial, action):
             result[key] = widget.value()
         else:
             result[key] = widget.text()
-    if not initial:
+    if initial:
+        result["equipment_set"] = sets.currentData()
+    else:
         result["control"] = (None, 1, 0)[control.currentIndex()]
     return result
 
