@@ -19,9 +19,15 @@ class CardDesign(unittest.TestCase):
             sheet = workbook.active
             sheet.title = "Лист1"
             sheet["A1"], sheet["O1"] = "Большой опыт", "Маленький опыт"
-            for col in ("A", "H", "O"):
-                for row in (2, 23):
-                    sheet[f"{col}{row}"] = "Вариант"
+            for start, primary, total in ((1, 20, 29), (8, 20, 29), (15, 14, 27)):
+                for header, last, width in ((2, primary, 5 if start == 15 else 6), (23, total, 3)):
+                    sheet.cell(header, start, "Вариант")
+                    for col in range(start + 1, start + width + 1):
+                        sheet.cell(header, col, f"Показатель {col}")
+                    for row in range(header + 1, last + 1):
+                        sheet.cell(row, start, f"Вариант {row}")
+                        for col in range(start + 1, start + width + 1):
+                            sheet.cell(row, col, row + col)
             workbook.save(book_path)
             db = root / "design.sqlite"
             form = root / "design.json"

@@ -454,6 +454,103 @@ def trace(window):
     dialog.exec()
 
 
+def conclusion(window):
+    from PySide6.QtWidgets import QTextBrowser, QVBoxLayout, QHBoxLayout, QWidget
+    from . import odses_conclusion as research
+
+    digest = selected_id(window)
+    snapshot = research.report(window.path, digest)
+    dialog = QDialog(window)
+    dialog.setWindowTitle("Какой вывод следует из результатов опыта?")
+    dialog.resize(900, 690)
+    layout = QVBoxLayout(dialog)
+    hint = QLabel("Сверьте гипотезу и все строки принятой книги, включая скрытые фильтром.")
+    hint.setWordWrap(True)
+    layout.addWidget(hint)
+    preview = QTextBrowser()
+    preview.setAccessibleName("Опыт, результаты и выводы исследователя")
+    preview.setOpenLinks(False)
+    preview.setHtml(snapshot[0])
+    layout.addWidget(preview, 1)
+    editor = QWidget()
+    form = QFormLayout(editor)
+    outcome = QComboBox()
+    outcome.addItems(snapshot[2])
+    outcome.setCurrentIndex(0 if len(snapshot[2]) == 1 else -1)
+    outcome.setPlaceholderText("Выберите вывод")
+    form.addRow("Итог исследования", outcome)
+    explanation = QPlainTextEdit()
+    explanation.setTabChangesFocus(True)
+    explanation.setFixedHeight(85)
+    explanation.setPlaceholderText("Объясните, какие результаты подтверждают ваш вывод и что осталось неясным.")
+    form.addRow("Обоснование", explanation)
+    author = QLineEdit()
+    form.addRow("Автор вывода", author)
+    layout.addWidget(editor)
+    actions = QHBoxLayout()
+    layout.addLayout(actions)
+    edit = QPushButton("Добавить новую версию")
+    save = QPushButton("Записать вывод")
+    export = QPushButton("Сохранить отчёт HTML…")
+    close = QPushButton("Закрыть")
+    for button in (edit, save, export, close):
+        actions.addWidget(button)
+        button.setAutoDefault(False)
+    save.setObjectName("primary")
+    export.setObjectName("primary")
+
+    def editing(active):
+        editor.setVisible(active)
+        save.setVisible(active)
+        edit.setVisible(not active)
+        export.setVisible(not active)
+        if active:
+            outcome.setFocus()
+        else:
+            export.setFocus()
+
+    def validate():
+        save.setEnabled(bool(outcome.currentText() and explanation.toPlainText().strip() and author.text().strip()))
+
+    def record():
+        nonlocal snapshot
+        research.register(window.path, digest, snapshot[1], outcome.currentText(),
+                          explanation.toPlainText(), author.text())
+        snapshot = research.report(window.path, digest)
+        preview.setHtml(snapshot[0])
+        hint.setText("Вывод записан. HTML содержит результаты всей книги и историю выводов.")
+        editing(False)
+
+    def download():
+        name, _ = QFileDialog.getSaveFileName(dialog, "Отчёт по опыту",
+            f"Опыт-{digest[:12]}-v{snapshot[1]}.html", "HTML (*.html)",
+            options=QFileDialog.Option.DontConfirmOverwrite)
+        if name:
+            path = Path(name if name.lower().endswith(".html") else name + ".html")
+            research.save(path, snapshot)
+            hint.setText("Отчёт сохранён · " + str(path))
+
+    def revise():
+        hint.setText("Предыдущий вывод останется в истории. Укажите новое обоснование.")
+        explanation.clear()
+        author.clear()
+        if outcome.count() > 1:
+            outcome.setCurrentIndex(-1)
+        editing(True)
+
+    hint.setTextFormat(Qt.TextFormat.PlainText)
+    outcome.currentIndexChanged.connect(validate)
+    explanation.textChanged.connect(validate)
+    author.textChanged.connect(validate)
+    validate()
+    edit.clicked.connect(revise)
+    save.clicked.connect(lambda: window.guard(record))
+    export.clicked.connect(lambda: window.guard(download))
+    close.clicked.connect(dialog.reject)
+    editing(not snapshot[1])
+    dialog.exec()
+
+
 def review(window):
     from PySide6.QtWidgets import QWizardPage, QVBoxLayout, QHBoxLayout, QGroupBox, QRadioButton
     from . import odses_review as reviews
