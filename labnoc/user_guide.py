@@ -1,5 +1,7 @@
 """Справка главного окна для почвоведа."""
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QTextBrowser, QVBoxLayout
+from pathlib import Path
+
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QMessageBox, QTextBrowser, QVBoxLayout
 
 CENTER = "Межрегиональный научно-образовательный центр Юга России ЛабНОЦ-21-01АБ"
 GUIDE = """
@@ -10,6 +12,10 @@ GUIDE = """
 <li><b>Проверьте условия и источник.</b> Выберите карточку нужной редакции, нажмите «Экспорт HTML»
 и откройте файл в браузере. Сверьте вариант, почву, показатель, адрес исходного значения и иллюстрации.
 Для малого опыта 2025 года карточка подвижного фосфора содержит три независимые повторности.</li>
+<li><b>Заполните справочник методик.</b> Демоданные для обучения.
+<a href="demo:xlsx">Экспорт XLSX с бланком</a> · <a href="demo:html">Экспорт HTML с примером</a>.
+В XLSX откройте «Справочник» и заполните голубые строки с 7-й. Подробности внесите на лист «Бланк».
+Передайте копию составителю ODSES. «Принять XLSX» предназначено для заданий.</li>
 <li><b>Подготовьте измерения.</b> Если нужен новый результат, согласуйте дизайн и получите Excel-задание.
 Укажите независимые делянки отдельно от серии определений в одной пробе или точке.
 Заполните лист «Результаты», сохранив ключи строк. Пропущенное измерение снабдите причиной.</li>
@@ -68,12 +74,36 @@ GUIDE = """
 """
 
 
+def export_demo(parent, url):
+    suffix = {"demo:xlsx": ".xlsx", "demo:html": ".html"}.get(url.toString())
+    if not suffix:
+        return
+    name, _ = QFileDialog.getSaveFileName(
+        parent, "Справочник методик · Демоданные", "Методики — Демоданные" + suffix,
+        f"{suffix[1:].upper()} (*{suffix})", options=QFileDialog.Option.DontConfirmOverwrite)
+    if not name:
+        return
+    target = Path(name)
+    if target.suffix.lower() != suffix:
+        target = Path(name + suffix)
+    try:
+        data = (Path(__file__).resolve().parents[1] / "docs" / ("methods" + suffix)).read_bytes()
+        with target.open("xb") as stream:
+            stream.write(data)
+    except FileExistsError:
+        QMessageBox.warning(parent, "Экспорт", "Файл уже существует. Выберите другое имя.")
+    except OSError as exc:
+        QMessageBox.warning(parent, "Экспорт", f"Не удалось сохранить демоданные. {exc}")
+
+
 def show(parent):
     dialog = QDialog(parent)
     dialog.setWindowTitle("Золотой путь и философия ПочваКонтроля")
     dialog.resize(720, 570)
     layout = QVBoxLayout(dialog)
     browser = QTextBrowser(dialog)
+    browser.setOpenLinks(False)
+    browser.anchorClicked.connect(lambda url: export_demo(dialog, url))
     browser.setHtml(GUIDE)
     layout.addWidget(browser)
     close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=dialog)

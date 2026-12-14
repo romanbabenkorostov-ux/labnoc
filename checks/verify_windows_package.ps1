@@ -8,7 +8,7 @@ foreach ($mode in '--verify-package','--verify-restart') {
     if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "Превышено время проверки $mode" }
     if ($p.ExitCode -ne 0) { throw "Ошибка $mode, код процесса $($p.ExitCode)" }
 }
-$cards = @(Get-ChildItem -LiteralPath $Work -File -Filter '*.html')
+$cards = @(Get-ChildItem -LiteralPath $Work -File -Filter '*.html' | Where-Object Name -ne 'methods.html')
 if ($cards.Count -ne 1 -or $cards[0].BaseName -notmatch '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$') {
     throw 'Expected one exported UUIDv7 HTML card'
 }

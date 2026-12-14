@@ -16,9 +16,9 @@
 
 ### Методики для почвоведов
 
-[Как заполнить карточку методики и выдать задание](docs/methods.md) · [Пример по нитратному азоту и пустой бланк Excel](docs/methods.xlsx)
+[Как заполнить карточку методики и выдать задание](docs/methods.md) · [Демоданные и бланк XLSX](docs/methods.xlsx) · [Пример HTML со встроенным XLSX](docs/methods.html)
 
-В поставке Windows откройте sample/methods.md и sample/methods.xlsx. Для приёма измерений используйте книгу, которую выпустила программа. Справочник доступен в «ODSES · Методики». Для проверки полноты выберите вариант в «ODSES · Профили среды» и нажмите «Расчёт класса…».
+В окне «Золотой путь и философия программы» найдите «Заполните справочник методик». Выберите «Экспорт XLSX с бланком» или «Экспорт HTML с примером». На листе «Справочник» начните ввод с 7-й строки. В папке sample также есть methods.md, methods.xlsx и methods.html. Для приёма измерений используйте книгу, которую выпустила программа. Справочник доступен в «ODSES · Методики». Для проверки полноты выберите вариант в «ODSES · Профили среды» и нажмите «Расчёт класса…».
 
 ### Сравнение условий и поиск ССР
 
@@ -126,10 +126,10 @@
 ~~~powershell
 python -m pip install -r requirements.txt PySide6-Essentials==6.9.3 pyinstaller==6.22.3
 python -m labnoc.pilot_data D:/sources local/science-sample.sqlite --science-sample
-.\build_windows.ps1 -Python (Get-Command python).Source -Stage D:/soilbuild -BuildVersion 2026.12.14.8
+.\build_windows.ps1 -Python (Get-Command python).Source -Stage D:/soilbuild -BuildVersion 2026.12.14.9
 ~~~
 
-[Протокол локальной сборки 2026.12.14.8](spec/STATUS.md#сборка-windows-202612148). Штатный каталог поставки содержит 622 HTML-пакета. Рабочие данные ODSES загружаются отдельно.
+[Протокол локальной сборки 2026.12.14.9](spec/STATUS.md#сборка-windows-202612149). Штатный каталог поставки содержит 622 HTML-пакета. Рабочие данные ODSES загружаются отдельно.
 
 Артефакты и контрольные суммы находятся в `D:/soilbuild/release`. Проверку сборки на установленном или распакованном экземпляре выполняет `checks/verify_windows_package.ps1 -Application D:/soilapp -Work D:/soiltest`. Используйте новый каталог для каждого прогона. [Маршруты четырёх ролей и матрица П1–П14](docs/acceptance.md).
 
