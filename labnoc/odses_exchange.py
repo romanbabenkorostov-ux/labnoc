@@ -1,4 +1,5 @@
 """Выдача и проверка задания из сохранённого поиска ССР."""
+from collections import Counter
 from contextlib import closing
 from datetime import datetime, timezone
 from io import BytesIO
@@ -11,6 +12,7 @@ from openpyxl.utils import get_column_letter
 
 from . import workspace_pair as pair
 from .order_return import RESULT_HEADERS, validated_rows
+from .result_value import describe_result
 
 PASSPORT = "Паспорт и роли"
 ENVIRONMENT = "Среда-окружение"
@@ -125,7 +127,11 @@ def issue(database, search_id, fields, folder):
     return output
 
 
-def verify(book, uid, plan, *, blank=False):
+KINDS = {"numeric": "Число", "text": "Текст", "missing": "Пропуск",
+         "upperBound": "Верхняя граница", "belowLOD": "Ниже LOD", "belowLOQ": "Ниже LOQ"}
+
+
+def verify(book, uid, plan, *, issues=None):
     if set(book.sheetnames) != set(SHEETS):
         raise ValueError("Проверьте четыре листа ODSES 4.1")
     actual = {}
@@ -145,16 +151,22 @@ def verify(book, uid, plan, *, blank=False):
                     values[i] != x for i, x in enumerate(original) if i not in editable):
                 raise ValueError(f"{title}, строка {n} — изменён план или ключ")
             if title == ENVIRONMENT and n > 1:
-                if not blank and all(x is None or not str(x).strip() for x in values[2:4]):
-                    raise ValueError(f"{title}, строка {n} — укажите факт или причину пропуска")
+                if any(type(x) not in (str, int, float) for x in values[2:4] if x is not None):
+                    error = f"{title}!C{n}: укажите факт и пояснение как число или текст"
+                    if issues is None:
+                        raise ValueError(error)
+                    issues.append(error)
+                elif all(x is None or not str(x).strip() for x in values[2:4]):
+                    error = f"{title}!C{n}: укажите факт или причину пропуска в D{n}"
+                    if issues is None:
+                        raise ValueError(error)
+                    issues.append(error)
                 actual[values[0]] = values[2:4]
         if expected or sheet.cell(1, 1).value != rows[0][0]:
             raise ValueError(f"{title} — отсутствуют строки задания")
-    if blank:
-        return
     keys = {key: (variant, plot) for key, variant, plot, _, _ in plan_rows(uid, plan)}
     try:
-        results = validated_rows(book[REACTION], keys)
+        results = validated_rows(book[REACTION], keys, issues=issues)
     except ValueError as exc:
         raise ValueError(str(exc).replace("Результаты!", REACTION + "!")) from exc
     return actual, results
@@ -172,8 +184,10 @@ def check(database, source):
             if not record:
                 raise ValueError("Неизвестный идентификатор задания ODSES")
             plan = json.loads(record[0])
-            verify(book, uid, plan, blank=True)
-            return len(plan_rows(uid, plan))
+            issues = []
+            _, results = verify(book, uid, plan, issues=issues)
+            counts = Counter(KINDS[describe_result(json.loads(row["value"]))["result:kind"]] for row in results)
+            return counts, issues
 
 
 def receive(database, source):
@@ -198,8 +212,8 @@ def receive(database, source):
 
 def receipts(db):
     result = []
-    for uid, digest, plan, actual, rows in db.execute("""
-        SELECT o.id,r.digest,o.plan,r.actual,r.results FROM odses_receipt r
+    for uid, digest, plan, actual, rows, filename in db.execute("""
+        SELECT o.id,r.digest,o.plan,r.actual,r.results,r.filename FROM odses_receipt r
         JOIN odses_order o ON o.id=r.order_id ORDER BY r.received DESC
     """):
         plan = json.loads(plan)
@@ -209,7 +223,12 @@ def receipts(db):
             f"{line} → " + " · ".join(str(v) for v in facts[str(i)] if v is not None)
             for i, line in enumerate(plan["environment"].splitlines(), 1))
         for row in json.loads(rows):
-            result.append((uid, *design[row["key"]], plan["indicator"], json.loads(row["value"]),
-                           plan["unit"], row["note"], conditions, f"D{row['n']}", digest))
+            raw = json.loads(row["value"])
+            info = describe_result(raw)
+            result.append((uid, *design[row["key"]], plan["indicator"], raw,
+                           plan["unit"], row["note"], conditions, f"{REACTION}!D{row['n']}",
+                           KINDS[info["result:kind"]], info.get("result:qualifier"), info.get("result:limit"),
+                           plan["method"], filename, row["key"], digest))
     return ("Задание", "Вариант", "Делянка", "Проба", "Параллель", "Показатель", "Значение",
-            "Единица", "Комментарий", "План и факт", "Адрес", "Квитанция"), result
+            "Единица", "Комментарий", "План и факт", "Адрес", "Вид записи", "Квалификатор",
+            "Числовой предел", "Методика", "Файл", "Ключ строки", "Квитанция"), result

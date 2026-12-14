@@ -18,7 +18,7 @@ from .provenance import archive_writer, database
 from .work_order import RESULT_HEADERS, order_fields, planned_rows, result_headers
 
 
-def validated_rows(sheet, expected, headers=RESULT_HEADERS):
+def validated_rows(sheet, expected, headers=RESULT_HEADERS, *, issues=None):
     for column, header in enumerate(headers, 1):
         cell = sheet.cell(1, column)
         if cell.value != header:
@@ -36,15 +36,21 @@ def validated_rows(sheet, expected, headers=RESULT_HEADERS):
             raise ValueError(f"Результаты!B{n}: вариант отличается от задания")
         if type(repeat) is not int or repeat != number:
             raise ValueError(f"Результаты!C{n}: проверьте номер повторности")
+        found.add(key)
+        error = None
         if note is not None and (cells[4].data_type != "s" or not isinstance(note, str)):
-            raise ValueError(f"Результаты!E{n}: комментарий должен быть текстом")
-        if value is None:
+            error = f"{sheet.title}!E{n}: комментарий должен быть текстом"
+        elif value is None:
             if not (note or "").strip():
-                raise ValueError(f"Результаты!D{n}: внесите результат или укажите причину пропуска в E{n}")
+                error = f"{sheet.title}!D{n}: внесите результат или укажите причину пропуска в E{n}"
         elif cells[3].data_type not in ("n", "s") or type(value) not in (int, float, str) or (
                 isinstance(value, str) and not value.strip()):
-            raise ValueError(f"Результаты!D{n}: требуется число или текстовое значение")
-        found.add(key)
+            error = f"{sheet.title}!D{n}: требуется число или текстовое значение"
+        if error:
+            if issues is None:
+                raise ValueError(error)
+            issues.append(error)
+            continue
         rows.append(dict(key=key, n=n, value=json.dumps(value, ensure_ascii=False, allow_nan=False), note=note))
     if found != expected.keys():
         missing = next(iter(expected.keys() - found))

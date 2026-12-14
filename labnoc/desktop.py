@@ -184,9 +184,21 @@ class Desktop(QWidget):
         from labnoc.measurement_book import check_file
         name, _ = QFileDialog.getOpenFileName(self, "Книга опыта", "", "Excel (*.xlsx *.xlsm *.xls)")
         if name:
-            count = odses_exchange.check(self.path, Path(name)) if self.path else None
-            if count is None:
-                count = check_file(Path(name))
+            preview = odses_exchange.check(self.path, Path(name)) if self.path else None
+            if preview is not None:
+                counts, issues = preview
+                status = f"Замечаний — {len(issues)}" if issues else "Книга готова к приёму"
+                summary = " · ".join(f"{kind} — {n}" for kind, n in counts.items())
+                self.status.setText(f"{status} · Записи в базу не было")
+                message = QMessageBox(self)
+                message.setWindowTitle("Проверка возврата ODSES 4.1")
+                message.setText(status)
+                message.setInformativeText("\n".join(filter(None, [summary, *issues[:5]])))
+                if len(issues) > 5:
+                    message.setDetailedText("\n".join(issues))
+                message.exec()
+                return
+            count = check_file(Path(name))
             self.status.setText(f"Структура книги проверена · записей реакции: {count}")
 
     def receive(self):
