@@ -48,11 +48,28 @@ def trace(directory, iri, soil, archive, workbook=None):
                                 "WHERE v.project_code=? AND " + conditions, params).fetchall()
     if len(candidates) != 1:
         raise ValueError(f"В снимке CCA найдено совпадающих измерений: {len(candidates)}")
-    match = re.fullmatch(r"LN-([0-9a-f-]{36})-([0-9a-f-]{36})", candidates[0][0] or "")
-    if not match:
-        raise ValueError("У пробы нет лабораторного ключа LN")
-    key, receipt_id = (str(UUID(s)) for s in match.groups())
-    receipt = read_receipt(archive, receipt_id)
+    registration = candidates[0][0] or ""
+    current = {}
+    reviewed = re.fullmatch(r"LN41-([0-9a-f-]{36})-([0-9a-f]{64})", registration)
+    if reviewed:
+        from .odses_receipt import export
+        key, receipt_id = reviewed.groups()
+        doc = export(archive, receipt_id)
+        matches = [r for r in doc["observations"] if r["result:row"]["id"] == "urn:uuid:" + key]
+        if len(matches) != 1:
+            raise ValueError("Не найден ключ строки ODSES 4.1")
+        entry = matches[0]
+        address, = entry["locations"]
+        receipt = dict(digest=receipt_id, results=[dict(key=key, value=entry["value"],
+                       cell=address["sheet"] + "!" + address["cell"])])
+        current = dict(current_status=entry.get("result:status"), current_outcome=entry["result:outcome"],
+                       current_review_version=len(entry["result:reviews"]))
+    else:
+        match = re.fullmatch(r"LN-([0-9a-f-]{36})-([0-9a-f-]{36})", registration)
+        if not match:
+            raise ValueError("У пробы нет лабораторного ключа LN или LN41")
+        key, receipt_id = (str(UUID(s)) for s in match.groups())
+        receipt = read_receipt(archive, receipt_id)
     results = [r for r in receipt["results"] if r["key"] == key]
     if len(results) != 1 or measurement(results[0]["value"]) != (row["qualifier"], row["value"]):
         raise ValueError("Строка или значение квитанции отличается от измерения")
@@ -65,7 +82,7 @@ def trace(directory, iri, soil, archive, workbook=None):
             cell = book[sheet][address]
             if cell.value != results[0]["value"] or book[sheet].cell(cell.row, 1).value != key:
                 raise ValueError("Значение или ключ строки XLSX отличается от квитанции")
-    return dict(observation=iri, receipt=receipt_id, row=key, filename=receipt["filename"],
+    return dict(observation=iri, receipt=receipt_id, row=key, filename=receipt.get("filename"), **current,
                 sha256=receipt["digest"], cell=results[0]["cell"], value=row["value"] if row["qualifier"] == "=" else None,
                 qualifier=row["qualifier"], limit=row["value"] if row["qualifier"] == "<" else None,
                 source_value=results[0]["value"])

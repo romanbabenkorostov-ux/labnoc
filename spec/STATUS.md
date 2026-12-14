@@ -275,3 +275,18 @@ python -m checks.verify_cca_observation $ccaReference --sources опыты
 |---|---|
 | soilcontrol-setup-x64.exe | FAFF9C69B1F0D4057410CF9E459A673DA8453C8CE335830E59170C76A4767525 |
 | soilcontrol-portable-x64.zip | D86430AB5AB578DE568E2612779D728DD62FF756CD76FF64C3FD5EB44E56BE7E |
+
+## Сборка Windows 2026.12.14.7
+
+В обеих установках добавлено окно «Связи и источники». В checks.verify_odses_import проверено 19 паспортов, 18 структурных связей, 631 адрес и 27 исходных наблюдений. Во временной базе проверено направление учебной связи «Продолжает». Рабочие данные не менялись. В checks.verify_trace_dialog пройдены пять сценариев Qt с чтением сохранённых XLSX. Пройдены 13 регрессионных тестов предыдущего выпуска. ZIP и обе установки на рабочей Windows 10 проверены с перезапуском. Контроль SQLite, внешних ключей, хешей KMZ и трёх учебных квитанций пройден. Чистые стенды Windows остаются открытыми.
+
+В `D:/labnoc-build-step6/windows-x64-2026.12.14.7` сохранены реестры links.xlsx, results.xlsx и origins.xlsx. Установщик и ZIP лежат в release.
+
+| Файл | SHA-256 |
+|---|---|
+| soilcontrol-setup-x64.exe | 3EA1FB4401DE8BB343CD6D58007F4264558E879D87F11E3DFF30B254BE5A0016 |
+| soilcontrol-portable-x64.zip | C98F0FDAB8ABB3CC0931B8A78AA29F0850661B19C8B72DF714BCE658E2D2502A |
+
+### Передача в CCA из исходников
+
+Проверены команды `python -m checks.verify_cca_review ПУТЬ_К_CCA` и `python -m checks.verify_cca_observation ПУТЬ_К_CCA` на редакции 7d64b6e. Временный приёмник после двух загрузок сохранил две записи ODSES 4.1, ноль и <0,50. Подтверждены observed и transcribed, обратная проверка до D2 и D3 и чтение позднего отклонения. Права эксперта в тесте имитированы. В рабочую CCA данные не передавались.

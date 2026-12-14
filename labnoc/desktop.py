@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QProgressDialog, QInputD
                                QLineEdit, QMenuBar, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
-from labnoc import equipment, equipment_dialog
+from labnoc import equipment, equipment_dialog, odses_trace
 from labnoc import bundled_catalog, user_guide, odses_profiles, odses_exchange, odses_dialog
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
 from labnoc.pilot_records import SECTIONS, records, save_book
@@ -88,6 +88,10 @@ class Desktop(QWidget):
         self.equipment_button = QPushButton("Оборудование опыта…")
         self.equipment_button.clicked.connect(lambda: self.guard(lambda: equipment_dialog.edit(self)))
         search_actions.addWidget(self.equipment_button)
+        self.trace_button = QPushButton("Связи и источники…")
+        self.trace_button.hide()
+        self.trace_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.trace(self)))
+        search_actions.addWidget(self.trace_button)
         self.query = QLineEdit()
         self.query.setPlaceholderText("Поиск по текущему разделу")
         layout.addWidget(self.query)
@@ -143,6 +147,7 @@ class Desktop(QWidget):
         section = self.section.currentText()
         self.equipment_button.setVisible(section in ("Опыты", equipment.PASSPORTS, equipment.REGISTRY))
         self.equipment_button.setText("Добавить прибор…" if section == equipment.REGISTRY else "Оборудование опыта…")
+        self.trace_button.setVisible(section in odses_trace.SECTIONS)
         self.compare_button.setVisible(self.section.currentText() == odses_profiles.SECTION)
         self.review_button.setVisible(section == odses_exchange.RETURNS)
         self.receipt_button.setVisible(section == odses_exchange.RETURNS)

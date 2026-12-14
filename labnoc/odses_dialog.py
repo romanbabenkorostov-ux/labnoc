@@ -120,6 +120,61 @@ def export_plan(window):
         window.status.setText(f"План опыта с заданием XLSX · {path}")
 
 
+def trace(window):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QLabel, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QPushButton
+    from . import odses_trace, pilot_records
+
+    window.require_db()
+    selected = window.table.selectionModel().selectedRows()
+    if len(selected) != 1:
+        raise ValueError("Выберите одну строку опыта или результата.")
+    row = window.visible[selected[0].row()]
+    code, note, pages = odses_trace.read(window.path, window.section.currentText(), row)
+    dialog = QDialog(window)
+    dialog.setWindowTitle(f"Связи и источники · {code}")
+    dialog.resize(1140, 620)
+    layout = QVBoxLayout(dialog)
+    label = QLabel()
+    label.setTextFormat(Qt.PlainText)
+    label.setWordWrap(True)
+    label.setText(f"Опыт {code} · {note or 'Примечание об источнике отсутствует'}\n"
+                  "Показаны прямые связи из пакета. Пустая вкладка означает, что ссылки не указаны.")
+    layout.addWidget(label)
+    tabs = QTabWidget()
+    layout.addWidget(tabs)
+    for title, (headers, rows) in pages.items():
+        table = QTableWidget(len(rows), len(headers))
+        table.setHorizontalHeaderLabels(headers)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        for i, values in enumerate(rows):
+            for j, value in enumerate(values):
+                table.setItem(i, j, QTableWidgetItem("" if value is None else str(value)))
+        table.horizontalHeader().setMaximumSectionSize(340)
+        table.resizeColumnsToContents()
+        table.resizeRowsToContents()
+        tabs.addTab(table, f"{title} · {len(rows)}")
+    if not tabs.widget(0).rowCount():
+        tabs.setCurrentIndex(2)
+    save = QPushButton("Сохранить вкладку XLSX…")
+    layout.addWidget(save)
+
+    def save_page():
+        title = list(pages)[tabs.currentIndex()]
+        name, _ = QFileDialog.getSaveFileName(dialog, "Сохранить вкладку", title + ".xlsx", "Excel (*.xlsx)")
+        if name:
+            path = Path(name)
+            if path.suffix.lower() != ".xlsx":
+                raise ValueError("Выберите файл .xlsx")
+            pilot_records.save_book(path, *pages[title])
+
+    save.clicked.connect(lambda: window.guard(save_page))
+    tabs.currentChanged.connect(lambda _: save.setEnabled(bool(tabs.currentWidget().rowCount())))
+    save.setEnabled(bool(tabs.currentWidget().rowCount()))
+    dialog.exec()
+
+
 def review(window):
     from . import odses_review as reviews
     from PySide6.QtCore import Qt
