@@ -245,12 +245,23 @@ python -m checks.verify_ipbs_archive опыты E:/Code/digital_shadow/odses
 
 [Публичный пример](https://github.com/romanbabenkorostov-ux/digital_shadow/blob/main/odses/work-order.example.jsonld) проходит через лист ODSES в XLSX. Для двусторонней сверки используйте копию digital_shadow с [обновлённым профилем задания](https://github.com/romanbabenkorostov-ux/digital_shadow/pull/13). Команда `python -m checks.verify_profile_exchange $reader` проверяет 2 строки публичного примера, 5 строк простого задания и 9 строк подробного задания ЛабНОЦ. Команда `python -m unittest checks.verify_replication` проверяет приём и исправление в отдельной временной SQLite.
 
+### Проверка файлов опыта
+
+Для сверки используйте доверенную копию [digital_shadow с профилем файлов](https://github.com/romanbabenkorostov-ux/digital_shadow/pull/15). Подставьте путь к ней вместо примера. Временная база содержит две редакции плана. В первой учебный файл пустой, во второй содержит четыре байта. Проверяются размер, SHA-256, ссылка на предыдущую редакцию и сохранность её реквизитов.
+
+```powershell
+$reader = 'D:/labnoc-build-step6/odses-files-61'
+python -m checks.verify_profile_exchange $reader --files --receipt
+```
+
+Чтобы проверить собственный список, выполните `python -m labnoc.design export-files БАЗА РЕДАКЦИЯ список.jsonld`, затем `python "$reader/scripts/check_design_files.py" список.jsonld`. Проверка читает только список. Для подтверждения целостности оригинала сравните его SHA-256 с полем `sha256`. Перед передачей проверьте имена файлов и описание опыта на наличие закрытых сведений.
+
 ### Двусторонняя сверка Receipt
 
 Из корня ЛабНОЦ укажите путь к доверенной копии с поддержкой Receipt или к распакованному архиву проверки. Команда запускает локальные скрипты этой копии с текущим интерпретатором Python.
 
 ```powershell
-$reader = 'D:/labnoc-build-step6/odses-receipt-48'
+$reader = 'D:/labnoc-build-step6/odses-files-61'
 python -m checks.verify_profile_exchange $reader --receipt
 python -m checks.verify_profile_exchange $reader --receipt "возврат.jsonld" "исправленный возврат.jsonld"
 ```
