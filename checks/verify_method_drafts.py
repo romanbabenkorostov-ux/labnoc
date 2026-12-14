@@ -54,6 +54,27 @@ class Methods(unittest.TestCase):
         self.assertEqual(pilot_records.records(self.path, drafts.SECTION), pilot_records.records(hub, drafts.SECTION))
         self.assertEqual(len(pilot_records.records(hub, "ODSES · Вопросы авторам")[1]), 2)
 
+    def test_reply_history(self):
+        drafts.save(self.path, [("Ввод", ["Метод", "Азот", "мг/кг", "", "", "", "", "", "", ""])])
+        def question(path):
+            return pilot_records.records(path, pilot_records.QUESTIONS)[1][0]
+
+        row = question(self.path)
+        with self.assertRaises(ValueError):
+            pilot_records.add_reply(self.path, row, [], " ", "Ответ")
+        pilot_records.add_reply(self.path, row, [], "Письмо", "Уточним")
+        with self.assertRaisesRegex(ValueError, "изменился"):
+            pilot_records.add_reply(self.path, row, [], "Письмо", "Повтор")
+        with closing(pair.connect(self.path, True)) as db:
+            history = pilot_records.replies(db, row)
+        pilot_records.add_reply(self.path, question(self.path), history, "Автор", "Приложение 1")
+        hub = pair.discover(self.root / "hub")
+        pair.merge(hub, self.path)
+        self.assertEqual(pair.merge(hub, self.path), 0)
+        self.assertEqual(question(hub)[4:7], ("open", None, 2))
+        with closing(pair.connect(hub, True)) as db:
+            self.assertEqual({r[2] for r in pilot_records.replies(db, row)}, {"Уточним", "Приложение 1"})
+
     def test_multiple_and_rollback(self):
         self.sheet["A7"], self.sheet["B7"], self.sheet["C7"] = "Метод", "Азот", "мг/кг"
         self.sheet["A8"] = "Другой"

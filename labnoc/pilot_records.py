@@ -16,6 +16,7 @@ DERIVED_FROM = """
 THRESHOLDS = "ODSES · Архивные нормативы"
 SUMMARIES = "ODSES · Сводки"
 
+QUESTIONS = "ODSES · Вопросы авторам"
 ODSES = {
     "ODSES · Методики": (
         method_drafts.HEADERS,
@@ -76,19 +77,41 @@ ODSES = {
            JOIN odses_ontology_term t ON t.batch=o.batch AND t.id=o.response_term_id
            LEFT JOIN odses_data_file d ON d.batch=o.batch AND d.id=o.data_file_id
            ORDER BY e.code,c.variant_no,o.cell_ref"""),
-    "ODSES · Вопросы авторам": (
-        ("Код", "Адрес", "Вопрос", "Роль", "Состояние", "Ответ", "Редакция"),
-        """SELECT e.code,q.entity_id,q.question,q.addressee_role,q.status,q.answer,q.batch
+    QUESTIONS: (
+        ("Код", "Адрес", "Вопрос", "Роль", "Исходный статус", "Ответ", "Записано ответов",
+         "Источник", "Редакция", "Ключ вопроса"),
+        """WITH questions(code,address,question,role,status,answer,kind,edition,target) AS (
+           SELECT e.code,q.entity_id,q.question,q.addressee_role,q.status,q.answer,'ODSES',q.batch,q.id
            FROM odses_review_question q LEFT JOIN odses_experiment e
              ON e.batch=q.batch AND e.id=q.experiment_id
-           UNION ALL SELECT s.title,e.inventory_no,q.question,'автор',q.status,q.answer,s.id
+           UNION ALL SELECT s.title,e.inventory_no,q.question,'автор',q.status,q.answer,'Прибор',s.id,q.id
            FROM equipment_question q JOIN equipment_affiliation a ON a.id=q.affiliation_id
            JOIN equipment_unit e ON e.id=a.unit_id JOIN equipment_use u ON u.affiliation_id=a.id
            JOIN equipment_set s ON s.id=u.set_id
-           UNION ALL SELECT d.title,d.method_key,q.question,'автор',q.status,q.answer,d.id
-           FROM method_question q JOIN method_draft d ON d.id=q.draft ORDER BY 1,2"""),
+           UNION ALL SELECT d.title,d.method_key,q.question,'автор',q.status,q.answer,'Методика',d.id,q.question
+           FROM method_question q JOIN method_draft d ON d.id=q.draft)
+           SELECT code,address,question,role,status,answer,
+             (SELECT count(*) FROM question_reply r WHERE r.kind=q.kind AND r.edition=q.edition
+                AND r.target=q.target),kind,edition,target FROM questions q ORDER BY 1,2,3"""),
 }
 SECTIONS = ("ИПБС 2024", "Диаграммы 2025", "Сотрудники КЕК", *ODSES, odses_profiles.SECTION, odses_profiles.HISTORY, odses_exchange.ORDERS, odses_exchange.RETURNS, odses_review.HISTORY)
+
+
+def replies(db, row):
+    return db.execute("""SELECT recorded,source,reply,id FROM question_reply
+        WHERE kind=? AND edition=? AND target=? ORDER BY recorded,id""", row[-3:]).fetchall()
+
+
+def add_reply(path, row, history, source, answer):
+    from . import workspace_pair as pair
+    if not source.strip() or not answer.strip():
+        raise ValueError("Укажите источник и текст ответа.")
+    with closing(pair.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if row not in db.execute(ODSES[QUESTIONS][1]) or replies(db, row) != history:
+            raise ValueError("Перечень вопросов или ответов изменился. Откройте раздел заново.")
+        db.execute("""INSERT INTO question_reply VALUES (?,?,?,?,strftime('%Y-%m-%d %H:%M:%f','now'),?,?)""",
+                   (pair.uuid7(), *row[-3:], source.strip(), answer.strip()))
 
 
 def records(path, section):
