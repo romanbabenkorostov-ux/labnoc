@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QProgressDialog, QInputD
                                QLineEdit, QMenuBar, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
-from labnoc import bundled_catalog, user_guide
+from labnoc import bundled_catalog, user_guide, odses_profiles
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
 from labnoc.pilot_records import SECTIONS, records, save_book
 
@@ -61,6 +61,10 @@ class Desktop(QWidget):
         self.section = QComboBox()
         self.section.addItems(["Опыты", *SECTIONS, "Принятые результаты"])
         layout.addWidget(self.section)
+        self.compare_button = QPushButton("Поиск ССР по выбранной ячейке…")
+        self.compare_button.hide()
+        self.compare_button.clicked.connect(lambda: self.guard(self.compare_ssr))
+        layout.addWidget(self.compare_button)
         self.query = QLineEdit()
         self.query.setPlaceholderText("Поиск по текущему разделу")
         layout.addWidget(self.query)
@@ -92,7 +96,23 @@ class Desktop(QWidget):
         if name:
             self.open_database(Path(name))
 
+    def compare_ssr(self):
+        self.require_db()
+        index = self.table.currentRow()
+        if index < 0:
+            raise ValueError("Выберите ячейку плана для сравнения")
+        cell, batch = self.visible[index][-2:]
+        indicator, accepted = QInputDialog.getText(self, "Поиск ССР", "Название показателя или его часть")
+        if not accepted:
+            return
+        uid, rows = odses_profiles.search(self.path, (batch, cell), indicator)
+        self.query.clear()
+        self.section.setCurrentText(odses_profiles.HISTORY)
+        self.query.setText(uid)
+        self.status.setText(f"Найдено строк — {len(rows)}" if rows else "Запрос сохранён. Создан черновик задания.")
+
     def refresh(self):
+        self.compare_button.setVisible(self.section.currentText() == odses_profiles.SECTION)
         if not self.path:
             return
         if self.section.currentText()=="Опыты":
@@ -133,6 +153,10 @@ class Desktop(QWidget):
         if self.section.currentText()=="Опыты":
             self.table.setColumnWidth(0,460)
             self.table.setColumnWidth(2,220)
+        if self.section.currentText() in (odses_profiles.SECTION, odses_profiles.HISTORY):
+            for column in range(len(self.headers)):
+                self.table.setColumnWidth(column, 300 if column in (0, 1, 6, 7, 8) else 125)
+            self.table.resizeRowsToContents()
         self.status.setText("Загрузите каталог HTML или откройте заполненную базу" if
                             self.section.currentText()=="Опыты" and not self.rows else f"{self.path}   Строк: {len(self.visible)}")
 
