@@ -204,13 +204,48 @@ def compare(reference, candidate):
     return ("Совместимое" if differences else "Точное"), differences
 
 
+def custom_profile(axes, environment, control):
+    values = [v.strip() for v in environment.splitlines() if v.strip()]
+    levels = [v.strip() for v in axes.splitlines() if v.strip()]
+    if not values and not levels:
+        raise ValueError("Укажите хотя бы одну ось или условие среды")
+    return dict(code="Запрос", variant=", ".join(levels) or "Уточнить вариант", axes=levels,
+                values=values, control=control, cls=None, issues=[], custom=True)
+
+
+def fragments(wanted, options):
+    def tokens(text):
+        return {word.strip(".,()[]") for word in normalize(text).split()}
+
+    known = [tokens(option) for option in options]
+    return [value for value in wanted if not any(tokens(value) <= option for option in known)]
+
+
+def compare_custom(reference, candidate):
+    notes = ["Уточнить условие — " + v for v in fragments(reference["values"], candidate["values"])]
+    notes.extend("Уточнить ось — " + v for v in fragments(reference["axes"], candidate["axes"]))
+    if reference["control"] is not None and reference["control"] != candidate["control"]:
+        notes.append("Различается контроль")
+    score = len(notes)
+    if candidate["cls"] != "A" or candidate["issues"]:
+        notes.extend(candidate["issues"] or ["Неполная среда"])
+    if notes:
+        return "Частичное", notes, score
+    match, differences = compare(dict(reference, cls="A"), candidate)
+    if match != "Точное":
+        return "Совместимое", candidate["values"] + candidate["axes"], score
+    return match, differences, score
+
+
 def search(path, reference, indicator):
     if not indicator.strip():
         raise ValueError("Укажите показатель")
     with closing(pair.connect(path)) as db, db:
         db.execute("BEGIN")
         cells = profiles(db)
-        selected = cells[reference]
+        custom = isinstance(reference, dict)
+        selected = reference if custom else cells[reference]
+        scores = {}
         rows = []
         for r in db.execute("""
             SELECT o.*,t.label_ru,a.status,a.reason,a.do_not_repeat_if
@@ -224,7 +259,10 @@ def search(path, reference, indicator):
                 continue
             key = r["batch"], r["design_cell_id"]
             candidate = cells[key]
-            match, notes = compare(selected, candidate)
+            if custom:
+                match, notes, scores[key] = compare_custom(selected, candidate)
+            else:
+                match, notes = compare(selected, candidate)
             effect = " · ".join(v for v in (r["status"], r["reason"], r["do_not_repeat_if"]) if v)
             if r["needs_review"]:
                 notes.append("Наблюдение требует проверки")
@@ -232,7 +270,8 @@ def search(path, reference, indicator):
             rows.append((match, candidate["code"], candidate["variant"], candidate["cls"],
                          r["label_ru"], r["value"], r["unit"], " / ".join(notes), effect,
                          r["cell_ref"], key[1], key[0]))
-        rows.sort(key=lambda r: (("Точное", "Совместимое", "Частичное").index(r[0]), r[1], r[2]))
+        rows.sort(key=lambda r: (("Точное", "Совместимое", "Частичное").index(r[0]),
+                                 scores.get((r[-1], r[-2]), 0), r[1], r[2]))
         criteria = dict(substance=selected["variant"], environment=" / ".join(selected["values"])
                         or "Требует уточнения", indicator=indicator, reference=reference)
         snapshot = dict(scope="odses", observations=rows, sources=[], missing=[], profile=selected)

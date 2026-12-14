@@ -1,0 +1,215 @@
+"""Выдача и проверка задания из сохранённого поиска ССР."""
+from contextlib import closing
+from datetime import datetime, timezone
+from io import BytesIO
+import json
+from uuid import UUID, uuid5
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import PatternFill
+from openpyxl.utils import get_column_letter
+
+from . import workspace_pair as pair
+from .order_return import RESULT_HEADERS, validated_rows
+
+PASSPORT = "Паспорт и роли"
+ENVIRONMENT = "Среда-окружение"
+DESIGN = "Сущность-степени свободы"
+REACTION = "Реакция-эффекты"
+SHEETS = (PASSPORT, ENVIRONMENT, DESIGN, REACTION)
+RETURNS = "ODSES · Возвраты"
+FIELDS = {
+    "project": "Проект", "author": "Постановщик", "executor": "Исполнитель",
+    "hypothesis": "Гипотеза", "goal": "Цель или поисковый характер",
+    "indicator": "Показатель", "unit": "Единица", "method": "Методика",
+    "axes": "Оси", "variants": "Варианты по строкам", "control": "Контроль",
+    "environment": "Условия по строкам", "questions": "Вопросы исполнителю",
+}
+
+
+def draft(path, row):
+    with closing(pair.connect(path, True)) as db:
+        criteria, snapshot = db.execute("SELECT criteria,matches FROM observation_search WHERE id=?",
+                                        (row[-1],)).fetchone()
+    criteria = json.loads(criteria)
+    profile = json.loads(snapshot)["profile"]
+    questions = list(profile["issues"])
+    if row[8]:
+        questions.extend(row[8].split(" / "))
+    return dict(indicator=row[5] or criteria["indicator"], unit=row[7] or "",
+                variants=criteria["substance"], environment="\n".join(profile["values"]),
+                axes="\n".join(profile["axes"]), control=criteria["substance"] if profile["control"] else "",
+                questions="\n".join(dict.fromkeys(questions)))
+
+
+def plan_rows(uid, plan):
+    rows = []
+    for index, variant in enumerate(plan["variants"].splitlines(), 1):
+        for plot in range(1, plan["plots"] + 1):
+            for parallel in range(1, plan["parallels"] + 1):
+                key = str(uuid5(UUID(uid), f"{index}/{plot}/{parallel}"))
+                rows.append([key, variant, plot, f"{index}-{plot}", parallel])
+    return rows
+
+
+def layout(uid, plan):
+    rows = plan_rows(uid, plan)
+    return {
+        PASSPORT: [["Задание", uid], ["Версия", "ODSES 4.1"], ["Поиск", plan["search_id"]]]
+                  + [[label, plan[k] or None] for k, label in FIELDS.items()
+                     if k not in ("environment", "variants")],
+        ENVIRONMENT: [["Ключ", "Задано", "Факт", "Пояснение отклонения или пропуска"]]
+                     + [[str(i), text, None, None] for i, text in enumerate(plan["environment"].splitlines(), 1)],
+        DESIGN: [["Ключ строки", "Вариант", "Делянка", "Проба", "Параллель"]] + rows,
+        REACTION: [[*RESULT_HEADERS, "Проба", "Параллель", "Показатель", "Единица"]]
+                  + [[key, variant, plot, None, None, sample, parallel, plan["indicator"], plan["unit"]]
+                     for key, variant, plot, sample, parallel in rows],
+    }
+
+
+def workbook(uid, plan):
+    with closing(Workbook()) as book:
+        book.remove(book.active)
+        for title, rows in layout(uid, plan).items():
+            sheet = book.create_sheet(title)
+            sheet.freeze_panes = "B2"
+            for n, row in enumerate(rows, 1):
+                sheet.append(row)
+                for col in range(1, len(row) + 1):
+                    cell = sheet.cell(n, col)
+                    if isinstance(cell.value, str):
+                        cell.data_type = "s"
+                    elif cell.value is None and title in (REACTION, ENVIRONMENT):
+                        cell.fill = PatternFill("solid", fgColor="FFF2BE")
+            for i in range(1, sheet.max_column + 1):
+                sheet.column_dimensions[get_column_letter(i)].width = {1: 40, 2: 65, 5: 38}.get(i, 22)
+            if title != PASSPORT:
+                sheet.auto_filter.ref = sheet.dimensions
+        stream = BytesIO()
+        book.save(stream)
+        return stream.getvalue()
+
+
+def issue(database, search_id, fields, folder):
+    plan = {key: fields.get(key, "").strip() for key in FIELDS}
+    for key, label in FIELDS.items():
+        if not plan[key] and key not in ("hypothesis", "questions", "control"):
+            raise ValueError(f"Заполните поле «{label}»")
+        if len(plan[key]) > 32767:
+            raise ValueError(f"Слишком длинное поле «{label}»")
+    for key in ("variants", "environment"):
+        lines = [s.strip() for s in plan[key].splitlines() if s.strip()]
+        if len(lines) != len(set(lines)):
+            raise ValueError(f"Повтор строки в поле «{FIELDS[key]}»")
+        plan[key] = "\n".join(lines)
+    plan.update(search_id=search_id, plots=fields["plots"], parallels=fields["parallels"])
+    if any(type(n) is not int or n < 1 for n in (plan["plots"], plan["parallels"])):
+        raise ValueError("Укажите положительные числа повторностей и параллелей")
+    if len(plan["variants"].splitlines()) * plan["plots"] * plan["parallels"] > 1048575:
+        raise ValueError("Число строк превышает вместимость листа Excel")
+    uid = pair.uuid7()
+    content = workbook(uid, plan)
+    output = folder / (uid + ".xlsx")
+    created = False
+    try:
+        with closing(pair.connect(database)) as db, db:
+            db.execute("INSERT INTO odses_order VALUES (?,?,?,?,?)",
+                       (uid, search_id, datetime.now(timezone.utc).isoformat(), pair.dumps(plan), content))
+            with output.open("xb") as stream:
+                created = True
+                stream.write(content)
+    except Exception:
+        if created:
+            output.unlink(missing_ok=True)
+        raise
+    return output
+
+
+def verify(book, uid, plan, *, blank=False):
+    if set(book.sheetnames) != set(SHEETS):
+        raise ValueError("Проверьте четыре листа ODSES 4.1")
+    actual = {}
+    for title, rows in layout(uid, plan).items():
+        sheet = book[title]
+        expected = {r[0]: r for r in rows[1:]}
+        editable = {ENVIRONMENT: (2, 3), REACTION: (3, 4)}.get(title, ())
+        for n, cells in enumerate(sheet.iter_rows(), 1):
+            values = [c.value for c in cells]
+            if all(x is None for x in values):
+                continue
+            if any(c.data_type in ("f", "e") for c in cells):
+                raise ValueError(f"{title}, строка {n} — формула или ошибка Excel")
+            original = rows[0] if n == 1 else expected.pop(values[0], None)
+            if not original or len(values) < len(original) or any(
+                    x is not None for x in values[len(original):]) or any(
+                    values[i] != x for i, x in enumerate(original) if i not in editable):
+                raise ValueError(f"{title}, строка {n} — изменён план или ключ")
+            if title == ENVIRONMENT and n > 1:
+                if not blank and all(x is None or not str(x).strip() for x in values[2:4]):
+                    raise ValueError(f"{title}, строка {n} — укажите факт или причину пропуска")
+                actual[values[0]] = values[2:4]
+        if expected or sheet.cell(1, 1).value != rows[0][0]:
+            raise ValueError(f"{title} — отсутствуют строки задания")
+    if blank:
+        return
+    keys = {key: (variant, plot) for key, variant, plot, _, _ in plan_rows(uid, plan)}
+    try:
+        results = validated_rows(book[REACTION], keys)
+    except ValueError as exc:
+        raise ValueError(str(exc).replace("Результаты!", REACTION + "!")) from exc
+    return actual, results
+
+
+def check(database, source):
+    if source.suffix.lower() != ".xlsx":
+        return None
+    with closing(load_workbook(source)) as book:
+        if REACTION not in book.sheetnames:
+            return None
+        with closing(pair.connect(database, True)) as db:
+            uid = book[PASSPORT]["B1"].value
+            record = db.execute("SELECT plan FROM odses_order WHERE id=?", (uid,)).fetchone()
+            if not record:
+                raise ValueError("Неизвестный идентификатор задания ODSES")
+            plan = json.loads(record[0])
+            verify(book, uid, plan, blank=True)
+            return len(plan_rows(uid, plan))
+
+
+def receive(database, source):
+    content = source.read_bytes()
+    with closing(load_workbook(BytesIO(content))) as book:
+        if REACTION not in book.sheetnames:
+            return None
+        uid = book[PASSPORT]["B1"].value
+        digest = pair.digest(content)
+        with closing(pair.connect(database)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            record = db.execute("SELECT plan FROM odses_order WHERE id=?", (uid,)).fetchone()
+            if not record:
+                raise ValueError("Неизвестный идентификатор задания ODSES")
+            actual, rows = verify(book, uid, json.loads(record[0]))
+            db.execute("""INSERT INTO odses_receipt VALUES (?,?,?,?,?,?,?)
+                          ON CONFLICT(digest) DO NOTHING""",
+                       (digest, uid, datetime.now(timezone.utc).isoformat(), source.name, content,
+                        pair.dumps(actual), pair.dumps(rows)))
+    return digest
+
+
+def receipts(db):
+    result = []
+    for uid, digest, plan, actual, rows in db.execute("""
+        SELECT o.id,r.digest,o.plan,r.actual,r.results FROM odses_receipt r
+        JOIN odses_order o ON o.id=r.order_id ORDER BY r.received DESC
+    """):
+        plan = json.loads(plan)
+        design = {r[0]: r[1:] for r in plan_rows(uid, plan)}
+        facts = json.loads(actual)
+        conditions = " / ".join(
+            f"{line} → " + " · ".join(str(v) for v in facts[str(i)] if v is not None)
+            for i, line in enumerate(plan["environment"].splitlines(), 1))
+        for row in json.loads(rows):
+            result.append((uid, *design[row["key"]], plan["indicator"], json.loads(row["value"]),
+                           plan["unit"], row["note"], conditions, f"D{row['n']}", digest))
+    return ("Задание", "Вариант", "Делянка", "Проба", "Параллель", "Показатель", "Значение",
+            "Единица", "Комментарий", "План и факт", "Адрес", "Квитанция"), result

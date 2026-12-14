@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QProgressDialog, QInputD
                                QLineEdit, QMenuBar, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
-from labnoc import bundled_catalog, user_guide, odses_profiles
+from labnoc import bundled_catalog, user_guide, odses_profiles, odses_exchange, odses_dialog
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
 from labnoc.pilot_records import SECTIONS, records, save_book
 
@@ -64,7 +64,16 @@ class Desktop(QWidget):
         self.compare_button = QPushButton("Поиск ССР по выбранной ячейке…")
         self.compare_button.hide()
         self.compare_button.clicked.connect(lambda: self.guard(self.compare_ssr))
-        layout.addWidget(self.compare_button)
+        search_actions = QHBoxLayout()
+        layout.addLayout(search_actions)
+        search_actions.addWidget(self.compare_button)
+        custom = QPushButton("Поиск ССР по условиям…")
+        custom.clicked.connect(lambda: self.guard(lambda: odses_dialog.search(self)))
+        search_actions.addWidget(custom)
+        self.issue_button = QPushButton("Задание по выбранной строке…")
+        self.issue_button.hide()
+        self.issue_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.issue(self)))
+        search_actions.addWidget(self.issue_button)
         self.query = QLineEdit()
         self.query.setPlaceholderText("Поиск по текущему разделу")
         layout.addWidget(self.query)
@@ -105,14 +114,20 @@ class Desktop(QWidget):
         indicator, accepted = QInputDialog.getText(self, "Поиск ССР", "Название показателя или его часть")
         if not accepted:
             return
-        uid, rows = odses_profiles.search(self.path, (batch, cell), indicator)
+        self.show_search(*odses_profiles.search(self.path, (batch, cell), indicator))
+
+    def show_search(self, uid, rows):
         self.query.clear()
-        self.section.setCurrentText(odses_profiles.HISTORY)
+        if self.section.currentText() == odses_profiles.HISTORY:
+            self.refresh()
+        else:
+            self.section.setCurrentText(odses_profiles.HISTORY)
         self.query.setText(uid)
         self.status.setText(f"Найдено строк — {len(rows)}" if rows else "Запрос сохранён. Создан черновик задания.")
 
     def refresh(self):
         self.compare_button.setVisible(self.section.currentText() == odses_profiles.SECTION)
+        self.issue_button.setVisible(self.section.currentText() == odses_profiles.HISTORY)
         if not self.path:
             return
         if self.section.currentText()=="Опыты":
@@ -168,13 +183,22 @@ class Desktop(QWidget):
         from labnoc.measurement_book import check_file
         name, _ = QFileDialog.getOpenFileName(self, "Книга опыта", "", "Excel (*.xlsx *.xlsm *.xls)")
         if name:
-            count = check_file(Path(name))
+            count = odses_exchange.check(self.path, Path(name)) if self.path else None
+            if count is None:
+                count = check_file(Path(name))
             self.status.setText(f"Структура книги проверена · записей реакции: {count}")
 
     def receive(self):
         self.require_db()
         name, _ = QFileDialog.getOpenFileName(self, "Заполненное задание", "", "Excel (*.xlsx)")
         if name:
+            receipt = odses_exchange.receive(self.path, Path(name))
+            if receipt:
+                self.section.setCurrentText(odses_exchange.RETURNS)
+                self.refresh()
+                self.query.setText(receipt)
+                self.status.setText(f"Принят возврат ODSES · строк {len(self.visible)} · {receipt}")
+                return
             receipt = order_return.receive(self.path, Path(name))
             self.section.setCurrentText("Принятые результаты")
             self.query.clear()
