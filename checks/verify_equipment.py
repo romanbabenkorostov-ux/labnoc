@@ -3,6 +3,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from openpyxl import load_workbook
 from labnoc import bundled_catalog, equipment as eq, odses_exchange as exchange, odses_profiles
@@ -95,7 +96,10 @@ class Equipment(unittest.TestCase):
                 from labnoc.odses_receipt import export
                 from checks.verify_receipt import verify
                 document = export(path, digest)
-                self.assertEqual(verify(document, path), 1)
+                self.assertEqual(verify(document, path, workbook=out), 1)
+                with patch.dict(document["result:plannedEquipment"][0], {"result:to": "2027-01-01"}):
+                    with self.assertRaisesRegex(ValueError, "даты"):
+                        verify(document, workbook=out)
                 devices = document["result:plannedEquipment"]
                 devices.append(devices[0])
                 with self.assertRaisesRegex(ValueError, "Повтор прибора"):

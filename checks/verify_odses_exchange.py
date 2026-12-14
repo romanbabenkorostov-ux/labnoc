@@ -116,8 +116,30 @@ class Exchange(unittest.TestCase):
                     self.assertEqual(pair.merge(hub, path), 0)
                 with closing(pair.connect(hub, True)) as db:
                     self.assertEqual(reviews.history(db)[1], history)
+                original = receipt_document(path, digest)
+                self.assertEqual(verify_receipt(original, workbook=output), 9)
+                with patch.dict(original["result:conditions"][0], {"result:actual": "Другая почва"}):
+                    with self.assertRaisesRegex(ValueError, "Условие 1"):
+                        verify_receipt(original, workbook=output)
+                with patch.dict(original["observations"][0], {"result:parallel": 7}):
+                    with self.assertRaisesRegex(ValueError, "D2"):
+                        verify_receipt(original, workbook=output)
+                with patch.dict(original["observations"][0], {"value": 42}):
+                    with self.assertRaisesRegex(ValueError, "D2"):
+                        verify_receipt(original, workbook=output)
+                with patch.dict(original["observations"][5], {"reason": " "}):
+                    with self.assertRaisesRegex(ValueError, "причина пропуска"):
+                        verify_receipt(original)
+                with patch.dict(original["observations"][1], {"@context": "invalid"}):
+                    with self.assertRaises(jsonschema.ValidationError):
+                        verify_receipt(original)
+                with patch.dict(original, {"observations": original["observations"][:-1]}):
+                    with self.assertRaisesRegex(ValueError, "пропущены"):
+                        verify_receipt(original, workbook=output)
                 sheet["D2"] = 42
                 book.save(output)
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    verify_receipt(original, workbook=output)
                 second = exchange.receive(path, output)
                 self.assertNotEqual(second, digest)
                 sheet["A2"] = sheet["A3"].value

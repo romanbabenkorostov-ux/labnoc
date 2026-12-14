@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
+  "additionalProperties": false,
   "required": ["@context","type","recordedAt","result:order","sources","result:method","result:conditions","result:plannedEquipment","observations"],
   "properties": {
     "@context": {"const": {"@version": 1.1, "@vocab": "https://raw.githubusercontent.com/romanbabenkorostov-ux/digital_shadow/main/odses/provenance.ttl#", "id": "@id", "type": "@type", "series": {"@type": "@id"}, "previous": {"@type": "@id"}, "file": {"@type": "@id"}, "result": "urn:labnoc:result:v1:"}},
@@ -11,6 +12,7 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["id","type","sha256"],
         "properties": {
           "id": {"type": "string"},
@@ -29,11 +31,12 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["environment","result:actual","reason"],
         "properties": {
           "environment": {"type": "string"},
-          "result:actual": {},
-          "reason": {}
+          "result:actual": {"type": ["number","string","null"]},
+          "reason": {"type": ["number","string","null"]}
         }
       }
     },
@@ -41,6 +44,7 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["result:set","result:instrument","result:organization","result:from","result:to"],
         "properties": {
           "result:set": {"$ref": "#/$defs/uuid"},
@@ -55,6 +59,7 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["id","type","result:row","result:variant","result:plot","result:sample","result:parallel","indicator","unit","value","locations","result:reviews","result:outcome","result:kind"],
         "properties": {
           "id": {"type": "string"},
@@ -72,11 +77,15 @@
           },
           "indicator": {"type": "string"},
           "unit": {"type": "string"},
+          "reason": {"type": ["string","null"]},
+          "result:qualifier": {"type": "string"},
+          "result:limit": {"type": "number"},
           "value": {},
           "locations": {
             "type": "array",
             "items": {
               "type": "object",
+              "additionalProperties": false,
               "required": ["type","file","sheet","cell"],
               "properties": {
                 "type": {"const": "Locator"},
@@ -95,6 +104,7 @@
             "type": "array",
             "items": {
               "type": "object",
+              "additionalProperties": false,
               "required": ["type","result:version","result:status","result:outcome","author","reason","recordedAt"],
               "properties": {
                 "type": {"const": "result:Review"},
@@ -203,6 +213,7 @@
   "$defs": {
     "uuid": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["id"],
       "properties": {
         "id": {

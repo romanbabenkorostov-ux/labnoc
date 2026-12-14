@@ -10,7 +10,6 @@ from tempfile import TemporaryDirectory
 
 from openpyxl import Workbook, load_workbook
 
-from rdflib import Graph, RDF
 from checks.verify_receipt import SPEC, verify as verify_receipt
 from checks.verify_work_order import example
 from labnoc import work_profile
@@ -19,18 +18,8 @@ from labnoc import work_profile
 def verify(repo):
     profile = repo / "odses"
     receipt = json.loads((SPEC / "receipt.example.jsonld").read_bytes())
-    count = verify_receipt(receipt)
-    context = json.loads((profile / "context.jsonld").read_bytes())["@context"]
-    if receipt["@context"] != {**context, "result": "urn:labnoc:result:v1:"}:
-        raise ValueError("Контекст возврата расходится с публичным профилем ODSES")
-    vocabulary = Graph().parse(profile / "provenance.ttl", format="turtle")
-    vocabulary.parse(SPEC / "receipt.ttl", format="turtle")
-    graph = Graph().parse(data=json.dumps(receipt), format="json-ld")
-    terms = (set(graph.predicates()) - {RDF.type}) | set(graph.objects(None, RDF.type))
-    missing = terms - set(vocabulary.subjects(RDF.type))
-    if missing:
-        raise ValueError(f"В словарях нет терминов {sorted(missing)}")
-    print(f"Квитанция ЛабНОЦ — {count} наблюдений, {len(graph)} утверждений RDF", flush=True)
+    count = verify_receipt(receipt, profile=profile)
+    print(f"Квитанция ЛабНОЦ — {count} наблюдений, проверены поля ODSES и RDF", flush=True)
     checker = repo / "scripts/check_work_order.py"
     public = repo / "odses/work-order.example.jsonld"
     run([sys.executable, checker, public], check=True)
