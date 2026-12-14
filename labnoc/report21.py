@@ -297,6 +297,11 @@ def publish_records(database, report, directory, records, catalog, heading, shee
             kind = KINDS[role]
             sheet.append((number, block, n, col, kind, variant, group, indicator, value, note, uid,
                           sources[0]["sha256"], *(table.get(k) for k in extra)))
+            if charts:
+                for column in range(25, 29):
+                    cell = sheet.cell(sheet.max_row, column)
+                    if cell.value is not None:
+                        cell.data_type = "s"
             where = f"Таблица {number} · блок {block} · строка {n} · столбец {col}"
             if charts:
                 where = f"Рисунок {number} · блок {block} · ряд {n} · точка {col}"
