@@ -15,11 +15,28 @@ from checks.verify_work_order import example
 from labnoc import work_profile
 
 
+def check_contract(profile):
+    from rdflib import Graph
+    from rdflib.compare import isomorphic
+
+    def schema(folder):
+        data = json.loads((folder / "receipt.schema.json").read_bytes())
+        return json.dumps(data, sort_keys=True, allow_nan=False)
+
+    if schema(SPEC) != schema(profile):
+        raise ValueError("Различаются правила Receipt в receipt.schema.json")
+    local = Graph().parse(SPEC / "receipt.ttl", format="turtle")
+    public = Graph().parse(profile / "receipt.ttl", format="turtle")
+    if not isomorphic(local, public):
+        raise ValueError("Различаются графы OWL в receipt.ttl")
+
+
 def check_receipts(repo, paths):
     checker = repo / "scripts/check_receipt.py"
     if not checker.is_file():
         raise ValueError("В выбранной копии digital_shadow отсутствует scripts/check_receipt.py")
     profile = repo / "odses"
+    check_contract(profile)
     examples = (SPEC / "receipt.example.jsonld", profile / "receipt.example.jsonld")
     for path in (*examples, *paths):
         doc = json.loads(path.read_bytes())
