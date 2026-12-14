@@ -7,9 +7,13 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from . import report21
+from .chart_check2025 import CHART, linked_book, linked_cells, points
 from .elementary import source
 from .portable_html import sha
 from .report_index import WORD, text
+
+DUPLICATE = ("Подписи рисунков 2.3.12 и 2.3.13 различаются, но совпадают восемь значений и адреса "
+             "Sheet1. Какие ряды относятся к каждому показателю?")
 
 EXPECTED = {788: 6, 914: 16, 926: 16, 931: 16, 985: 5, 991: 2, 993: 10, 996: 10, 1001: 2, 1046: 36}
 QUESTIONS = {
@@ -67,12 +71,49 @@ def inventory(body, archive):
             yield label, block, index, text(body[index - 1]), member, sha(archive.read(member))
 
 
-def publish(database, report, directory):
+def chart_entries(objects, archive):
+    for kind, block, _, caption, member, digest in objects:
+        if kind != "Диаграмма" or block < 856:
+            continue
+        root = ET.fromstring(archive.read(member))
+        link = linked_book(archive, member, root)
+        number, indicator = caption.removeprefix("Рисунок ").split("–", 1)
+        number = number.strip()
+        axis, = root.iter(CHART + "title")
+        unit = "".join(axis.itertext())
+        for series in root.iter(CHART + "ser"):
+            idx = int(series.find(CHART + "idx").get("val"))
+            label = series.findtext(f"{CHART}tx/{CHART}v")
+            categories = points(series, "cat")
+            values = points(series, "val")
+            bars = series.find(CHART + "errBars")
+            plus, minus = points(bars, "plus"), points(bars, "minus")
+            if not (categories.keys() == values.keys() == plus.keys() == minus.keys() == set(range(4))):
+                raise ValueError(f"Проверьте индексы точек {member}, ряд {idx}")
+            for point, cell in enumerate(linked_cells(series, 4)):
+                data = {"number": number, "caption": caption, "Часть DOCX": member, "SHA-256 XML": digest,
+                        "Книга": link["name"], "Связь": link["mode"], "Ячейка": cell,
+                        "Ось": unit, "Планка +": plus[point], "Планка −": minus[point]}
+                notes = (DUPLICATE,) if block in (856, 861) else ()
+                yield data, block, (idx, point, "chart", categories[point], label,
+                                    indicator.strip(), values[point], notes)
+
+
+def publish(database, report, directory, charts=False):
     if source(report)["sha256"] != json.loads(report21.REGISTRY.read_text("utf8"))["sha256"]:
         raise ValueError("Для этой редакции отчёта требуется повторная сверка")
     with ZipFile(report) as archive:
         body = ET.fromstring(archive.read("word/document.xml")).find(WORD + "body")
         objects = list(inventory(body, archive))
+        if charts:
+            records = list(chart_entries(objects, archive))
+            addresses = {(data["number"], row[0], row[1]) for data, _, row in records}
+            expected = {(f"2.3.{n}", s, p) for n in range(12, 21) for s in range(2) for p in range(4)}
+            if addresses != expected or len(records) != len(expected):
+                raise ValueError("Проверьте состав рядов рисунков 2.3.12–2.3.20")
+            return report21.publish_records(database, report, directory, records,
+                                            "case-report-2025-charts-23.html",
+                                            "ЛабНОЦ 2025 · Рисунки 2.3.12–2.3.20", "Точки диаграмм")
     records = list(entries(body))
     if Counter(block for _, block, _ in records) != EXPECTED:
         raise ValueError("Изменилось количество адресованных ячеек")
@@ -85,4 +126,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("database", "report", "directory"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--charts", action="store_true", help="Выпустить точки рисунков 2.3.12–2.3.20")
     print(publish(**vars(parser.parse_args())))
