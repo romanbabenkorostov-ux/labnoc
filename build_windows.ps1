@@ -17,6 +17,8 @@ try {
     if ($LASTEXITCODE) { throw "Ошибка подготовки примера" }
     & $Python -m checks.prepare_windows_catalog "$PSScriptRoot\experiments" "$app\_internal\catalog"
     if ($LASTEXITCODE) { throw "Ошибка сборки полного каталога SQLite/KMZ" }
+    & "$PSScriptRoot\build_field.ps1" -Stage $Stage -Python $Python
+    Copy-Item -LiteralPath "$Stage\field" -Destination "$app\field" -Recurse
     foreach ($entry in Get-ChildItem -LiteralPath $app -Recurse -Force) {
         if ($entry.Name -match '[^\x20-\x7E]') { throw "Недопустимое имя в поставке: $($entry.Name)" }
     }
