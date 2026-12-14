@@ -46,6 +46,10 @@ def insert_rows(db, batch, table, rows):
 def load(db, raw, files):
     batch = pair.digest(raw)
     if db.execute("SELECT 1 FROM odses_package WHERE digest=?", (batch,)).fetchone():
+        for key, expected in db.execute("SELECT id, checksum_sha256 FROM odses_data_file WHERE batch=?", (batch,)):
+            path = files[key]
+            if pair.filehash(path) != expected:
+                raise ValueError(f"Контрольная сумма отличается от зарегистрированной для {path.name}")
         return 0
     data = json.loads(raw)
     seed = data["seed"]
