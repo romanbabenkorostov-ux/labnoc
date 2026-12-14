@@ -162,6 +162,9 @@ class Exchange(unittest.TestCase):
                 with closing(pair.connect(path, True)) as db:
                     versions = exchange.receipts(db)[1]
                     self.assertEqual(len(versions), 18)
+                    self.assertEqual(reviews.history(db, target=(digest, key))[1], history)
+                    self.assertFalse(reviews.history(db, target=(second, key))[1])
+                    self.assertFalse(reviews.history(db, target=(digest, data[0][0]))[1])
                     self.assertEqual({r[-1]: r[15] for r in versions if r[-2] == key},
                                      {digest: "expert_confirmed", second: "not_checked"})
                     self.assertEqual({r[-1]: r[6] for r in versions if r[-2] == data[-1][0]},

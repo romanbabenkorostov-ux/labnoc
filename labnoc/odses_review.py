@@ -58,7 +58,11 @@ def decide(path, receipt, key, version, status, outcome, reason):
                     datetime.now(timezone.utc).isoformat()))
 
 
-def history(db):
-    rows = db.execute("""SELECT status,check_outcome,status_by,reason,recorded,version,row_key,receipt
-                         FROM odses_result_review ORDER BY recorded DESC,version DESC""")
+def history(db, *, target=None):
+    sql = """SELECT status,check_outcome,status_by,reason,recorded,version,row_key,receipt
+             FROM odses_result_review"""
+    if target is None:
+        rows = db.execute(sql + " ORDER BY recorded DESC,version DESC")
+    else:
+        rows = db.execute(sql + " WHERE receipt=? AND row_key=? ORDER BY version DESC", target)
     return (*HEADERS, "Ключ строки", "Квитанция"), list(rows)

@@ -8,11 +8,11 @@ import traceback
 from zipfile import BadZipFile
 
 from PySide6.QtCore import QSettings, QThread, Qt
-from PySide6.QtWidgets import (QApplication, QComboBox, QProgressDialog, QInputDialog, QFileDialog, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QProgressDialog, QInputDialog, QFileDialog, QHBoxLayout, QLabel,
                                QLineEdit, QMenuBar, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget, QStackedWidget)
 
-from labnoc import equipment, equipment_dialog, odses_trace, journey
+from labnoc import equipment, equipment_dialog, odses_trace, journey, odses_review
 from labnoc import bundled_catalog, user_guide, odses_profiles, odses_exchange, odses_dialog
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
 from labnoc.pilot_records import QUESTIONS, SECTIONS, records, save_book
@@ -114,6 +114,7 @@ class Desktop(QWidget):
         self.reply_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.reply(self)))
         search_actions.addWidget(self.reply_button)
         self.review_button = QPushButton("Проверить строку…")
+        self.review_button.setObjectName("primary")
         self.review_button.hide()
         self.review_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.review(self)))
         search_actions.addWidget(self.review_button)
@@ -129,6 +130,20 @@ class Desktop(QWidget):
         self.trace_button.hide()
         self.trace_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.trace(self)))
         search_actions.addWidget(self.trace_button)
+        self.results_button = QPushButton("Результаты задания")
+        self.results_button.setObjectName("primary")
+        self.results_button.clicked.connect(lambda: self.guard(self.show_results))
+        search_actions.addWidget(self.results_button)
+        scope = QHBoxLayout()
+        self.result_scope = QComboBox()
+        self.result_scope.setObjectName("result_scope")
+        self.result_scope.setAccessibleName("Задание или принятая книга")
+        self.result_scope.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.pending = QCheckBox("Только без решения")
+        self.pending.setObjectName("pending")
+        scope.addWidget(self.result_scope, 1)
+        scope.addWidget(self.pending)
+        layout.addLayout(scope)
         self.query = QLineEdit()
         self.query.setObjectName("filter")
         self.query.setAccessibleName("Поиск по текущему разделу")
@@ -150,6 +165,8 @@ class Desktop(QWidget):
         self.refresh()
         self.section.currentTextChanged.connect(lambda: self.guard(self.change_section))
         self.query.textChanged.connect(self.filter)
+        self.result_scope.currentIndexChanged.connect(self.filter)
+        self.pending.toggled.connect(self.filter)
 
     def home(self):
         self.pages.setCurrentWidget(self.questions)
@@ -175,12 +192,35 @@ class Desktop(QWidget):
         self.back.show()
         self.query.setFocus()
 
+    def show_results(self):
+        uid = odses_dialog.selected_id(self)
+        self.browse(odses_exchange.RETURNS)
+        self.select_scope(uid)
+
+    def select_scope(self, uid):
+        index = self.result_scope.findData(uid)
+        if index < 0:
+            raise ValueError("Задание или книга отсутствует в текущей базе.")
+        self.result_scope.setCurrentIndex(index)
+        if self.visible:
+            self.table.selectRow(0)
+            self.table.setFocus()
+
+    def reset_scope(self):
+        self.result_scope.blockSignals(True)
+        self.result_scope.clear()
+        self.result_scope.blockSignals(False)
+        self.pending.blockSignals(True)
+        self.pending.setChecked(False)
+        self.pending.blockSignals(False)
+
     def browse(self, section):
         self.require_db()
         self.query.clear()
         self.workspace()
         if self.section.currentText() == section:
-            self.filter()
+            self.reset_scope()
+            self.refresh()
         else:
             self.section.setCurrentText(section)
 
@@ -194,6 +234,7 @@ class Desktop(QWidget):
         if not path.is_file():
             raise ValueError("Файл базы отсутствует")
         self.path = pairs.adopt(path)
+        self.reset_scope()
         self.refresh()
         if self.pages.currentWidget() == self.questions:
             self.home_status()
@@ -235,6 +276,7 @@ class Desktop(QWidget):
         self.status.setText(f"Найдено строк — {len(rows)}" if rows else "Запрос сохранён. Создан черновик задания.")
 
     def change_section(self):
+        self.reset_scope()
         self.query.blockSignals(True)
         self.query.clear()
         self.query.blockSignals(False)
@@ -244,6 +286,9 @@ class Desktop(QWidget):
         section = self.section.currentText()
         self.publish_button.setVisible(section in ("Опыты", SECTIONS[0], equipment.PASSPORTS,
                                                    equipment.HISTORY, odses_exchange.ORDERS))
+        self.results_button.setVisible(section == odses_exchange.ORDERS)
+        self.result_scope.setVisible(section == odses_exchange.RETURNS)
+        self.pending.setVisible(section == odses_exchange.RETURNS)
         self.reply_button.setVisible(section == QUESTIONS)
         self.section_hint = {
             QUESTIONS: "Выберите вопрос. Откройте историю, чтобы прочитать ответы или записать новый со ссылкой на источник.",
@@ -251,8 +296,8 @@ class Desktop(QWidget):
             equipment.PASSPORTS: "Выберите опыт. Можно посмотреть источники или указать приборы и организацию на дату опыта.",
             odses_profiles.SECTION: "Выберите вариант. Проверьте расчёт класса или сравните условия по выбранной ячейке.",
             odses_profiles.HISTORY: "Выберите совпадение или черновик. Затем нажмите «Задание по выбранной строке…».",
-            odses_exchange.ORDERS: "Выберите задание. «Экспорт HTML» сохранит план со встроенной книгой Excel.",
-            odses_exchange.RETURNS: "Выберите строку и нажмите «Проверить строку…», чтобы сверить результат, условия и решение эксперта.",
+            odses_exchange.ORDERS: "Выберите задание и нажмите «Результаты задания». «Экспорт HTML» сохранит план с книгой Excel.",
+            odses_exchange.RETURNS: "Выберите строку и нажмите «Проверить строку…», чтобы сверить результат, условия и историю решений.",
             "ODSES · Черновики методик": "Одна строка на источник. Сохраните выборку XLSX для согласования с автором.",
             "ODSES · Методики": "Найдите показатель и сверьте название, единицу и документ. Бланк доступен в «Описать методику».",
         }.get(section, "Введите часть названия или кода. Выборку можно сохранить в Excel.")
@@ -275,6 +320,23 @@ class Desktop(QWidget):
             self.rows=[row for row,_ in self.archive_entries]
         elif self.section.currentText() in SECTIONS:
             self.headers, self.rows = records(self.path, self.section.currentText())
+            if section == odses_exchange.RETURNS:
+                books = {}
+                for row in self.rows:
+                    books.setdefault(row[0], {})[row[-1]] = row[-3]
+                combo = self.result_scope
+                current = combo.currentData()
+                orders = records(self.path, odses_exchange.ORDERS)[1]
+                combo.blockSignals(True)
+                combo.clear()
+                combo.addItem("Все задания и книги")
+                for order in orders:
+                    uid = order[-1]
+                    combo.addItem(f"{order[1]} · {order[6]} · {order[0][:10]} · {uid[-8:]}", uid)
+                    for digest, name in books.get(uid, {}).items():
+                        combo.addItem(f"    Книга · {digest[:10]} · {name}", digest)
+                combo.setCurrentIndex(max(0, combo.findData(current)))
+                combo.blockSignals(False)
         else:
             with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
                 self.headers = ("Книга", "Ячейка", "Значение", "Квитанция")
@@ -288,20 +350,47 @@ class Desktop(QWidget):
             return
         self.next_step.setText(self.section_hint)
         query = self.query.text().strip()
+        labels = {}
+        if self.section.currentText() == odses_exchange.RETURNS:
+            labels = {self.headers.index("Статус значения"): {None: "Не назначен", **odses_review.STATUSES},
+                      self.headers.index("Итог проверки"): {"not_checked": "Без решения", **odses_review.OUTCOMES},
+                      self.headers.index("Значение"): {None: "Пропуск"}}
         if self.section.currentText() == "Опыты":
             terms = experiment_store.normalize(query).split()
             self.visible = [row for row, details in self.archive_entries
                             if all(term in details for term in terms)]
         else:
             text = query.casefold()
-            self.visible = [row for row in self.rows if any(text in str(v).casefold() for v in row)]
+            self.visible = [row for row in self.rows if not text
+                            or any(text in str(v).casefold() for v in row)
+                            or any(text in mapping.get(row[i], "").casefold() for i, mapping in labels.items())]
+        if self.section.currentText() == odses_exchange.RETURNS:
+            uid = self.result_scope.currentData()
+            if uid:
+                self.visible = [r for r in self.visible if uid in (r[0], r[-1])]
+            total = len(self.visible)
+            version = self.headers.index("Версия")
+            pending = [r for r in self.visible if r[version] == 0]
+            if self.pending.isChecked():
+                self.visible = pending
         self.table.clearSelection()
         self.table.setCurrentCell(-1, -1)
         self.table.setColumnCount(len(self.headers))
-        self.table.setHorizontalHeaderLabels(self.headers)
+        columns = list(range(len(self.headers)))
+        if self.section.currentText() == odses_exchange.RETURNS:
+            first = ("Показатель", "Значение", "Единица", "Вариант", "Проба", "Параллель",
+                     "Статус значения", "Итог проверки", "Версия")
+            front = [self.headers.index(name) for name in first]
+            columns = front + [i for i in columns if i not in front]
+            for i, width in enumerate((140, 105, 85, 125, 75, 96, 148, 195, 72)):
+                self.table.setColumnWidth(i, width)
+        self.table.setHorizontalHeaderLabels([self.headers[i] for i in columns])
         self.table.setRowCount(len(self.visible))
         for i, row in enumerate(self.visible):
-            for j, value in enumerate(row):
+            for j, column in enumerate(columns):
+                value = row[column]
+                if column in labels:
+                    value = labels[column].get(value, value)
                 if self.section.currentText()=="Опыты" and j==2:
                     value=self.identities[value]+".html"
                 self.table.setItem(i, j, QTableWidgetItem("" if value is None else str(value)))
@@ -312,7 +401,14 @@ class Desktop(QWidget):
             for column in range(len(self.headers)):
                 self.table.setColumnWidth(column, 300 if column in (0, 1, 6, 7, 8) else 125)
             self.table.resizeRowsToContents()
-        if self.visible:
+        if self.section.currentText() == odses_exchange.RETURNS:
+            if total:
+                self.status.setText(f"Строк в выборке — {total} · без решения — {len(pending)} · показано — {len(self.visible)}")
+            elif query:
+                self.status.setText("Совпадений нет. Измените запрос или выберите другое задание.")
+            else:
+                self.status.setText("Нет принятых результатов. Выберите «Принять результаты» → «В заполненном XLSX».")
+        elif self.visible:
             self.status.setText(f"Строк в выборке — {len(self.visible)}")
         elif query:
             self.status.setText("Совпадений нет. Сократите запрос или выберите «Поиск ССР по условиям…».")
@@ -388,12 +484,9 @@ class Desktop(QWidget):
     def accept_book(self, name, expected_digest=None):
         receipt = odses_exchange.receive(self.path, name, expected_digest=expected_digest)
         if receipt:
-            self.workspace()
-            self.section.setCurrentText(odses_exchange.RETURNS)
-            self.refresh()
-            self.query.setText(receipt)
+            self.browse(odses_exchange.RETURNS)
+            self.select_scope(receipt)
             if self.visible:
-                self.table.selectRow(0)
                 self.review_button.setFocus()
             self.status.setText(f"Принят возврат ODSES · строк {len(self.visible)} · {receipt}")
             return

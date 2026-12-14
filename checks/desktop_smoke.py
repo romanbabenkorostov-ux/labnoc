@@ -260,6 +260,8 @@ def check_preview(window, root):
         assert window.section.currentText() == exchange.RETURNS
         assert {r[11] for r in window.visible} == set(exchange.KINDS.values())
     assert not window.receipt_button.isHidden()
+    assert window.result_scope.currentData() == window.visible[0][-1]
+    assert window.table.currentRow() == 0
     window.query.setText("!D5")
     assert len(window.visible) == 1
     window.table.selectRow(0)
