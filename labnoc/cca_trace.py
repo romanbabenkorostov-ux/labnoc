@@ -21,6 +21,21 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def trace_origin(source_ref, stored, published):
+    """Формат _import_soil в CCA 7d64b6e. Иная подпись не подтверждает происхождение."""
+    if not stored or stored != published:
+        raise ValueError("Происхождение в снимке soil_lab и shadow.json различается")
+    match = re.fullmatch(r"шаблон: «Почва — анализы», строка [1-9][0-9]*; происхождение "
+                         r"(observed|transcribed|demo|imputed|derived|unknown)", source_ref or "")
+    original = match[1] if match else None
+    if original:
+        expected = original if original in ("observed", "transcribed") else "unknown"
+        if stored != expected:
+            raise ValueError("Происхождение в source_ref противоречит журналу измерений CCA")
+    return dict(template_origin=original, cca_origin=stored,
+                origin_allows_analysis=original in ("observed", "transcribed"))
+
+
 def trace(directory, iri, soil, archive, workbook=None):
     errors = check_directory(directory)
     if errors:
@@ -43,12 +58,14 @@ def trace(directory, iri, soil, archive, workbook=None):
     conditions = " AND ".join(f"v.{key} IS ?" for key in fields)
     params = [shadow["project"]["code"], *(row[key] for key in fields.values())]
     with closing(sqlite3.connect(soil.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-        candidates = db.execute("SELECT s.reg_no FROM v_measurement_long v JOIN measurement m "
+        candidates = db.execute("SELECT s.reg_no,m.source_ref,m.data_origin FROM v_measurement_long v JOIN measurement m "
                                 "USING(measurement_id) JOIN lab_sample s USING(lab_sample_id) "
                                 "WHERE v.project_code=? AND " + conditions, params).fetchall()
     if len(candidates) != 1:
         raise ValueError(f"В снимке CCA найдено совпадающих измерений: {len(candidates)}")
-    registration = candidates[0][0] or ""
+    registration, source_ref, stored = candidates[0]
+    registration = registration or ""
+    origin = trace_origin(source_ref, stored, row.get("data_origin"))
     current = {}
     reviewed = re.fullmatch(r"LN41-([0-9a-f-]{36})-([0-9a-f]{64})", registration)
     if reviewed:
@@ -82,7 +99,7 @@ def trace(directory, iri, soil, archive, workbook=None):
             cell = book[sheet][address]
             if cell.value != results[0]["value"] or book[sheet].cell(cell.row, 1).value != key:
                 raise ValueError("Значение или ключ строки XLSX отличается от квитанции")
-    return dict(observation=iri, receipt=receipt_id, row=key, filename=receipt.get("filename"), **current,
+    return dict(**origin, observation=iri, receipt=receipt_id, row=key, filename=receipt.get("filename"), **current,
                 sha256=receipt["digest"], cell=results[0]["cell"], value=row["value"] if row["qualifier"] == "=" else None,
                 qualifier=row["qualifier"], limit=row["value"] if row["qualifier"] == "<" else None,
                 source_value=results[0]["value"])

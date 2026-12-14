@@ -3,7 +3,7 @@ import argparse
 import hashlib
 import json
 import sys
-from contextlib import closing
+from contextlib import chdir, closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -22,7 +22,9 @@ def run(cca, sources=None):
     from core.twin import bundle
     from core.weather import db as weather_db
     from core.soil_lab import db, template
-    with TemporaryDirectory() as tmp, closing(db.connect(str(Path(tmp) / "soil.sqlite"))) as receiver:
+    if sources:
+        sources = sources.resolve()
+    with TemporaryDirectory() as tmp, chdir(tmp), closing(db.connect(str(Path(tmp) / "soil.sqlite"))) as receiver:
         root = Path(tmp)
         local = root / "lab.sqlite"
         with archive_writer(local):
@@ -122,6 +124,20 @@ def run(cca, sources=None):
         template.import_file(receiver, out, dry_run=True)
         assert not receiver.execute(statement, (reg,)).fetchall()
         assert not receiver.execute(statement, (reg2,)).fetchall()
+        # Проверяем правила приёмника на отдельной учебной копии ведомости.
+        imputed = root / "imputed.xlsx"
+        with closing(load_workbook(out)) as book:
+            sheet = book["Почва — анализы"]
+            column = next(c.column for c in sheet[2] if c.value == "data_origin")
+            sheet.cell(3, column).value = "imputed"
+            book.save(imputed)
+        template.import_file(receiver, imputed)
+        from labnoc.cca_trace import trace_origin
+        note, stored = receiver.execute(
+            "SELECT m.source_ref,m.data_origin FROM measurement m JOIN lab_sample s USING(lab_sample_id) "
+            "WHERE s.reg_no=?", (reg,)).fetchone()
+        assert trace_origin(note, stored, stored) == dict(
+            template_origin="imputed", cca_origin="unknown", origin_allows_analysis=False)
         for _ in range(2):
             template.import_file(receiver, out)
             values = [tuple(r) for r in receiver.execute(statement, (reg,))]
@@ -154,6 +170,9 @@ def run(cca, sources=None):
             assert "qualifier" not in limit_claim  # Формат закреплённого экспортёра.
             locator = trace(directory, claim["observation"], root / "soil.sqlite", local, issued)
             assert locator["cell"] == "Результаты!D2" and locator["value"] == measured
+            for item in (location, locator):
+                assert item["template_origin"] == "demo" and item["cca_origin"] == "unknown"
+                assert not item["origin_allows_analysis"]
             assert locator["sha256"] == evidence["sources"][0]["sha256"]
             assert locator["receipt"] == receipt and locator["filename"] == issued.name
             if primary:
