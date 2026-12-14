@@ -102,6 +102,9 @@ def verify(package, sources, plan):
             saved = list(book["Выборка"].values)
             assert saved[0] == primary_headers and len(saved) == 241
             assert [r[-4:] for r in saved[1:]] == [r[-4:] for r in primary]
+        seed = json.loads(raw)["seed"]
+        kinds = {r["id"]: r["value_kind"] for r in seed["observation"]}
+        assert all(kinds[s["observation_id"]] == "normalized_to_control" for s in seed["derived_result_source"])
         values = {(r[-1], r[-2]): r[3] for r in observations}
         for section in (pilot_records.THRESHOLDS, pilot_records.SUMMARIES):
             headers, rows = pilot_records.records(second, section)
@@ -122,6 +125,31 @@ def verify(package, sources, plan):
                 assert saved[0] == headers and len(saved) == len(rows) + 1
                 assert [r[-2:] for r in saved[1:]] == [r[-2:] for r in rows]
         print("522 наблюдения, 100 интервалов, 9 средних, 27 исходных ссылок, три выгрузки XLSX")
+        from labnoc import odses_scale
+        with closing(pair.connect(second, True)) as db:
+            assert db.execute("SELECT count(*) FROM odses_review_question WHERE id='rq:7'").fetchone() == (1,)
+        scale = odses_scale.export(second, pair.digest(raw), "s:ipbs_drop")
+        assert scale["unit"] == "%" and len(scale["steps"]) == 4
+        expected = {r["id"]: r for r in seed["derived_result"] if r["kind"] == "threshold"}
+        originals = {s["id"]: s for s in seed["scale_step"]}
+        for step in scale["steps"]:
+            original = originals[step["key"]]
+            assert (step["label"], step["lower"], step["upper"]) == (
+                original["label"], original["lower"], original["upper"])
+            assert len(step["thresholds"]) == 25
+            assert step["lowerInclusive"] is None and step["upperInclusive"] is None
+            for item in step["thresholds"]:
+                source = expected.pop(item["key"])
+                assert source["scale_step_id"] == step["key"]
+                assert item["unit"] == "мг/кг" and item["classLabel"] == source["class_label"]
+                assert (item["lower"], item["upper"]) == (source["lower"], source["upper"])
+                assert item["lowerInclusive"] is None and item["upperInclusive"] is None
+                assert item["sheet"] + "!" + item["cell"] == source["cell_ref"]
+                assert item["reviewNote"] == source["review_note"] and item["needsReview"] == source["needs_review"]
+                if item["needsReview"]:
+                    assert item["upper"] == 10 and item["cell"] == "C9"
+        assert not expected
+        print("Локальная шкала и 100 нормативов сверены с исходным пакетом, вопрос rq:7 сохранён")
         from labnoc import odses_trace, odses_profiles
         assert odses_trace.read(second, pilot_records.PRIMARY, primary[0]) == odses_trace.read(
             second, odses_trace.OBSERVATIONS, primary[0])
