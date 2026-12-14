@@ -13,7 +13,11 @@ HEADERS = ("Код", "Вариант", "Класс", "Полнота, %", "Не�
            "Основания и вопросы", "Условия", "Оси", "Хеш среды", "Набор методик", "Обязательных",
            "Зачтено", "Исходный профиль", "Сверка с пакетом", "Ячейка", "Редакция")
 RESULTS = ("Совпадение", "Код", "Вариант", "Класс", "Показатель", "Значение", "Единица",
-           "Отличия и вопросы", "Эффект и основания", "Адрес", "Ячейка", "Редакция")
+           "Отличия и вопросы", "Эффект и основания", "Адрес", "Ячейка", "Редакция", "Вид значения")
+VALUE_KIND = """CASE o.value_kind WHEN 'raw' THEN 'Первичное' WHEN 'derived' THEN 'Расчётное'
+                    WHEN 'normalized_to_control' THEN 'Нормировано к контролю'
+                    WHEN 'mean_parallel' THEN 'Среднее по параллелям'
+                    WHEN 'mean_plot' THEN 'Среднее по делянкам' ELSE 'Не указан' END"""
 
 
 def grade(required, filled, unknown, uncontrolled):
@@ -319,7 +323,7 @@ def compare_custom(reference, candidate):
     return match, differences, score
 
 
-def search(path, reference, indicator):
+def search(path, reference, indicator, *, primary_only=False):
     if not indicator.strip():
         raise ValueError("Укажите показатель")
     with closing(pair.connect(path)) as db, db:
@@ -329,14 +333,14 @@ def search(path, reference, indicator):
         selected = reference if custom else cells[reference]
         scores = {}
         rows = []
-        for r in db.execute("""
-            SELECT o.*,t.label_ru,a.status,a.reason,a.do_not_repeat_if
+        for r in db.execute(f"""
+            SELECT o.*,t.label_ru,a.status,a.reason,a.do_not_repeat_if,{VALUE_KIND} AS kind_label
             FROM odses_observation o JOIN odses_ontology_term t
               ON t.batch=o.batch AND t.id=o.response_term_id
             LEFT JOIN odses_attainment_observation l ON l.batch=o.batch AND l.observation_id=o.id
             LEFT JOIN odses_attainment a ON a.batch=l.batch AND a.id=l.attainment_id
-            WHERE o.value IS NOT NULL
-        """):
+            WHERE o.value IS NOT NULL AND (?=0 OR o.value_kind='raw')
+        """, (primary_only,)):
             if normalize(indicator.strip()) not in normalize(r["label_ru"] or r["response_term_id"]):
                 continue
             key = r["batch"], r["design_cell_id"]
@@ -351,10 +355,10 @@ def search(path, reference, indicator):
                 match = "Частичное"
             rows.append((match, candidate["code"], candidate["variant"], candidate["cls"],
                          r["label_ru"], r["value"], r["unit"], " / ".join(notes), effect,
-                         r["cell_ref"], key[1], key[0]))
+                         r["cell_ref"], key[1], key[0], r["kind_label"]))
         rows.sort(key=lambda r: (("Точное", "Совместимое", "Частичное").index(r[0]),
-                                 scores.get((r[-1], r[-2]), 0), r[1], r[2]))
-        criteria = dict(substance=selected["variant"], environment=" / ".join(selected["values"])
+                                 scores.get((r[-2], r[-3]), 0), r[1], r[2]))
+        criteria = dict(primary_only=primary_only, substance=selected["variant"], environment=" / ".join(selected["values"])
                         or "Требует уточнения", indicator=indicator, reference=reference)
         snapshot = dict(scope="odses", observations=rows, sources=[], missing=[], profile=selected)
         uid = pair.uuid7()
@@ -378,6 +382,11 @@ def history(db):
         data = json.loads(snapshot)
         request = json.loads(criteria)
         label = f"{data['profile']['code']} · {request['substance']} · {request['indicator']}"
+        if request.get("primary_only"):
+            label = "Только первичные · " + label
         rows = data["observations"] or [["Нет данных · черновик"] + [""] * (len(RESULTS)-1)]
-        result.extend((label, *row, uid) for row in rows)
+        for row in rows:
+            if len(row) == len(RESULTS) - 1:
+                row.append("Не указан")
+            result.append((label, *row, uid))
     return ("Запрос", *RESULTS, "ID запроса"), result

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QProgressDial
 from labnoc import equipment, equipment_dialog, odses_trace, journey, odses_review
 from labnoc import bundled_catalog, user_guide, odses_profiles, odses_exchange, odses_dialog
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
-from labnoc.pilot_records import QUESTIONS, SECTIONS, records, save_book
+from labnoc.pilot_records import PRIMARY, SUMMARIES, THRESHOLDS, QUESTIONS, SECTIONS, records, save_book
 
 
 class CatalogImport(QThread):
@@ -182,6 +182,8 @@ class Desktop(QWidget):
             self.pages.setCurrentWidget(self.questions)
             self.questions.show_topic(self.questions.topic)
             self.home_status()
+        elif self.questions.topic == "archive":
+            self.questions.show_topic("find")
         else:
             self.home()
 
@@ -291,6 +293,9 @@ class Desktop(QWidget):
         self.pending.setVisible(section == odses_exchange.RETURNS)
         self.reply_button.setVisible(section == QUESTIONS)
         self.section_hint = {
+            PRIMARY: "Только первичные значения. Для просмотра адресов выберите строку и нажмите «Связи и источники…».",
+            SUMMARIES: "В сводках приведены расчёты из отчётов. Для просмотра исходных наблюдений откройте «Связи и источники…».",
+            THRESHOLDS: "Границы взяты из архивных отчётов. Перед применением проверьте документ и область действия.",
             QUESTIONS: "Выберите вопрос. Откройте историю, чтобы прочитать ответы или записать новый со ссылкой на источник.",
             "Опыты": "Введите тему, например «маленький фосфор». Выберите карточку и нажмите «Экспорт HTML».",
             equipment.PASSPORTS: "Выберите опыт. Можно посмотреть источники или указать приборы и организацию на дату опыта.",

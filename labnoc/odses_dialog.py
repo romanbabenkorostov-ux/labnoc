@@ -312,6 +312,9 @@ def form(window, title, labels, initial, action):
         layout.addRow(total)
         recount()
     else:
+        from PySide6.QtWidgets import QCheckBox
+        primary = QCheckBox("Только первичные измерения")
+        layout.addRow(primary)
         control = QComboBox()
         control.setAccessibleName("Контроль")
         control.addItems(["Любой вариант", "Контроль", "Опытный вариант"])
@@ -332,6 +335,7 @@ def form(window, title, labels, initial, action):
         result["equipment_set"] = sets.currentData()
     else:
         result["control"] = (None, 1, 0)[control.currentIndex()]
+        result["primary_only"] = primary.isChecked()
     return result
 
 
@@ -342,8 +346,9 @@ def search(window):
                        environment="Условия по строкам"), {}, "Найти")
     if fields:
         indicator = fields.pop("indicator")
+        primary = fields.pop("primary_only")
         reference = odses_profiles.custom_profile(**fields)
-        window.show_search(*odses_profiles.search(window.path, reference, indicator))
+        window.show_search(*odses_profiles.search(window.path, reference, indicator, primary_only=primary))
 
 
 def selected_id(window):

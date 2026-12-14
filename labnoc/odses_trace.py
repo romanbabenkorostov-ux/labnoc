@@ -4,7 +4,7 @@ from contextlib import closing
 from . import equipment, pilot_records, workspace_pair as pair
 
 OBSERVATIONS = "ODSES · Наблюдения"
-SECTIONS = (equipment.PASSPORTS, OBSERVATIONS, pilot_records.THRESHOLDS, pilot_records.SUMMARIES)
+SECTIONS = (equipment.PASSPORTS, OBSERVATIONS, pilot_records.PRIMARY, pilot_records.THRESHOLDS, pilot_records.SUMMARIES)
 
 LINKS = """
 WITH links(src,dst,relation,author,note) AS (
@@ -67,7 +67,7 @@ def read(path, section, row):
     key, batch = row[-2:]
     if section == equipment.PASSPORTS:
         scope, table, column = "all", "odses_identity", "uuid"
-    elif section == OBSERVATIONS:
+    elif section in (OBSERVATIONS, pilot_records.PRIMARY):
         scope, table, column = "obs", "odses_observation", "id"
     elif section in (pilot_records.THRESHOLDS, pilot_records.SUMMARIES):
         scope, table, column = "derived", "odses_derived_result", "id"
