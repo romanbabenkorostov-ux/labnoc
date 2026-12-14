@@ -80,6 +80,11 @@ class Desktop(QWidget):
         self.review_button.hide()
         self.review_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.review(self)))
         search_actions.addWidget(self.review_button)
+        self.receipt_button = QPushButton("Вся квитанция в JSON-LD…")
+        self.receipt_button.setToolTip("Внутренний обмен. Включает все строки книги и основания решений экспертов.")
+        self.receipt_button.hide()
+        self.receipt_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.export_receipt(self)))
+        search_actions.addWidget(self.receipt_button)
         self.equipment_button = QPushButton("Оборудование опыта…")
         self.equipment_button.clicked.connect(lambda: self.guard(lambda: equipment_dialog.edit(self)))
         search_actions.addWidget(self.equipment_button)
@@ -139,7 +144,8 @@ class Desktop(QWidget):
         self.equipment_button.setVisible(section in ("Опыты", equipment.PASSPORTS, equipment.REGISTRY))
         self.equipment_button.setText("Добавить прибор…" if section == equipment.REGISTRY else "Оборудование опыта…")
         self.compare_button.setVisible(self.section.currentText() == odses_profiles.SECTION)
-        self.review_button.setVisible(self.section.currentText() == odses_exchange.RETURNS)
+        self.review_button.setVisible(section == odses_exchange.RETURNS)
+        self.receipt_button.setVisible(section == odses_exchange.RETURNS)
         self.issue_button.setVisible(self.section.currentText() == odses_profiles.HISTORY)
         if not self.path:
             return
@@ -351,6 +357,9 @@ class Desktop(QWidget):
                 experiment_store.export_selected(self.path,uid,path)
                 annex = equipment_dialog.export(self, folder)
                 self.status.setText(f"Экспорт завершён · {path}" + (f" · {annex.name}" if annex else ""))
+            return
+        if self.section.currentText() == odses_exchange.ORDERS:
+            odses_dialog.export_plan(self)
             return
         if self.section.currentText() in (equipment.PASSPORTS, equipment.HISTORY):
             folder = QFileDialog.getExistingDirectory(self, "Папка для HTML оборудования опыта")
