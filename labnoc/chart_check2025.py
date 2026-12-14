@@ -42,8 +42,8 @@ def linked_book(archive, member, chart_root):
                 target=link.attrib["Target"], mode=link.get("TargetMode", "Internal"))
 
 
-def linked_cells(series, count):
-    formula = series.findtext(f"{CHART}val/{CHART}numRef/{CHART}f")
+def linked_cells(series, count, field="val"):
+    formula = series.findtext(f"{CHART}{field}/*/{CHART}f")
     if not formula:
         return [None] * count
     sheet, address = formula.rsplit("!", 1)

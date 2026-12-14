@@ -203,7 +203,9 @@ def questions(records):
         for note in dict.fromkeys(note for _, _, row in records for note in row[-1]):
             figures = dict.fromkeys(f"{data['number']} · блок {block} · {data['Часть DOCX']}"
                                     for data, block, row in records if note in row[-1])
-            yield "2025.small", "Отчёт 2025 · " + " / ".join(figures) + " · ряды 0–1 · точки 0–3", note
+            coords = [(row[0], row[1]) for _, _, row in records if note in row[-1]]
+            scope = "ряды 0–1 · точки 0–3" if len(coords) > 1 else f"ряд {coords[0][0]} · точка {coords[0][1]}"
+            yield "2025.small", "Отчёт 2025 · " + " / ".join(figures) + " · " + scope, note
         return
     grouped = {}
     for table, block, record in records:
@@ -282,7 +284,8 @@ def publish_records(database, report, directory, records, catalog, heading, shee
         sheet.title = sheet_name
         charts = records[0][2][2] == "chart"
         coordinates = ("Рисунок", "Блок", "Ряд idx", "Точка idx") if charts else ("Таблица", "Блок", "Строка", "Столбец")
-        extra = tuple(k for k in records[0][0] if k not in ("number", "caption")) if charts else ()
+        extra = tuple(dict.fromkeys(k for data, _, _ in records for k in data
+                                    if k not in ("number", "caption"))) if charts else ()
         sheet.append((*coordinates, "Вид", "Вариант, образец или ПАУ",
                       "Группа", "Показатель", "Исходная запись", "Вопрос автору", "UUID", "SHA-256 DOCX", *extra))
         for table, block, record in records:
@@ -293,11 +296,11 @@ def publish_records(database, report, directory, records, catalog, heading, shee
             uid = ensure(db, alias)
             kind = KINDS[role]
             sheet.append((number, block, n, col, kind, variant, group, indicator, value, note, uid,
-                          sources[0]["sha256"], *(table[k] for k in extra)))
+                          sources[0]["sha256"], *(table.get(k) for k in extra)))
             where = f"Таблица {number} · блок {block} · строка {n} · столбец {col}"
             if charts:
                 where = f"Рисунок {number} · блок {block} · ряд {n} · точка {col}"
-                where += "".join(f" · {k} {table[k]}" for k in extra)
+                where += "".join(f" · {k} {table[k]}" for k in extra if table.get(k) is not None)
             if role == "image":
                 figure, = table["figures"]
                 where += f" · {figure['member']} · строка данных · SHA-256 {figure['sha256']}"
@@ -322,8 +325,9 @@ def publish_records(database, report, directory, records, catalog, heading, shee
         sheet.auto_filter.ref = sheet.dimensions
         for col, width in zip("ABCDEFGHIJKL", (13, 10, 10, 11, 30, 33, 18, 54, 25, 75, 40, 68)):
             sheet.column_dimensions[col].width = width
-        for col, width in zip("MNOPQRST" if charts else "", (30, 68, 40, 15, 23, 36, 24, 24)):
-            sheet.column_dimensions[col].width = width
+        for column in range(13, sheet.max_column + 1):
+            cell = sheet.cell(1, column)
+            sheet.column_dimensions[cell.column_letter].width = 68 if "SHA-256" in cell.value else 36
         if objects:
             index = book.create_sheet("Рисунки и формулы")
             index.append(("Вид", "Блок", "Блок подписи", "Подпись", "Часть DOCX", "SHA-256 части"))

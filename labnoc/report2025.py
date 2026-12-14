@@ -1,6 +1,7 @@
 """Адреса таблиц, рисунков и формул разделов 2.2–2.4 отчёта 2025 года."""
 import argparse
 from collections import Counter
+from io import BytesIO
 import json
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -71,12 +72,41 @@ def inventory(body, archive):
             yield label, block, index, text(body[index - 1]), member, sha(archive.read(member))
 
 
+def embedded_cells(archive, link):
+    """Четыре однолистные книги сверенного DOCX. Читаем v без преобразования в float."""
+    raw = archive.read("word/embeddings/" + link["name"])
+    with ZipFile(BytesIO(raw)) as book:
+        sheet, = ET.fromstring(book.read("xl/workbook.xml")).findall(".//{*}sheet")
+        strings = ["".join(t.text or "" for t in item.findall(".//{*}t"))
+                   for item in ET.fromstring(book.read("xl/sharedStrings.xml"))]
+        cells = {}
+        for cell in ET.fromstring(book.read("xl/worksheets/sheet1.xml")).findall(".//{*}c"):
+            value = cell.findtext("{*}v")
+            if value is not None:
+                key = sheet.get("name") + "!" + cell.get("r")
+                cells[key] = strings[int(value)] if cell.get("t") == "s" else value
+    return sha(raw), cells
+
+
+def compare_cells(data, cells, references, notes):
+    differences = []
+    for label, address, cached in references:
+        value = cells.get(address)
+        data[label + " XLSX"] = value
+        if value != cached:
+            differences.append(f"{label} {address} (кэш {cached}, книга {value if value is not None else 'нет значения'})")
+    data["Сверка"] = "Расхождение" if differences else "Совпадает"
+    if differences:
+        notes.append(f"Какую запись использовать для {data['Книга']}, {data['Ячейка']}? " + ", ".join(differences))
+
+
 def chart_entries(objects, archive):
     for kind, block, _, caption, member, digest in objects:
         if kind != "Диаграмма" or block < 856:
             continue
         root = ET.fromstring(archive.read(member))
         link = linked_book(archive, member, root)
+        embedded = embedded_cells(archive, link) if link["mode"] == "Internal" else None
         number, indicator = caption.removeprefix("Рисунок ").split("–", 1)
         number = number.strip()
         axis, = root.iter(CHART + "title")
@@ -90,11 +120,22 @@ def chart_entries(objects, archive):
             plus, minus = points(bars, "plus"), points(bars, "minus")
             if not (categories.keys() == values.keys() == plus.keys() == minus.keys() == set(range(4))):
                 raise ValueError(f"Проверьте индексы точек {member}, ряд {idx}")
+            if embedded:
+                variants = linked_cells(series, 4, "cat")
+                upper = linked_cells(bars, 4, "plus")
+                lower = linked_cells(bars, 4, "minus")
             for point, cell in enumerate(linked_cells(series, 4)):
                 data = {"number": number, "caption": caption, "Часть DOCX": member, "SHA-256 XML": digest,
                         "Книга": link["name"], "Связь": link["mode"], "Ячейка": cell,
                         "Ось": unit, "Планка +": plus[point], "Планка −": minus[point]}
-                notes = (DUPLICATE,) if block in (856, 861) else ()
+                notes = [DUPLICATE] if block in (856, 861) else []
+                if embedded:
+                    book_hash, cells = embedded
+                    data.update({"SHA-256 XLSX": book_hash, "Ячейка варианта": variants[point],
+                                 "Ячейка +": upper[point], "Ячейка −": lower[point]})
+                    compare_cells(data, cells, (
+                        ("Значение", cell, values[point]), ("Вариант", variants[point], categories[point]),
+                        ("Планка +", upper[point], plus[point]), ("Планка −", lower[point], minus[point])), notes)
                 yield data, block, (idx, point, "chart", categories[point], label,
                                     indicator.strip(), values[point], notes)
 
