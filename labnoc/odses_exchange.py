@@ -10,7 +10,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import PatternFill
 from openpyxl.utils import get_column_letter
 
-from . import workspace_pair as pair
+from . import odses_review, workspace_pair as pair
 from .order_return import RESULT_HEADERS, validated_rows
 from .result_value import describe_result
 
@@ -212,6 +212,10 @@ def receive(database, source):
 
 def receipts(db):
     result = []
+    decisions = {(receipt, key): tuple(fields)
+                 for receipt, key, *fields in db.execute("""
+                     SELECT receipt,row_key,status,check_outcome,status_by,reason,recorded,version
+                     FROM odses_result_review ORDER BY receipt,row_key,version""")}
     for uid, digest, plan, actual, rows, filename in db.execute("""
         SELECT o.id,r.digest,o.plan,r.actual,r.results,r.filename FROM odses_receipt r
         JOIN odses_order o ON o.id=r.order_id ORDER BY r.received DESC
@@ -225,10 +229,12 @@ def receipts(db):
         for row in json.loads(rows):
             raw = json.loads(row["value"])
             info = describe_result(raw)
+            decision = decisions.get((digest, row["key"]),
+                                     ("not_measured" if raw is None else None, "not_checked", None, None, None, 0))
             result.append((uid, *design[row["key"]], plan["indicator"], raw,
                            plan["unit"], row["note"], conditions, f"{REACTION}!D{row['n']}",
                            KINDS[info["result:kind"]], info.get("result:qualifier"), info.get("result:limit"),
-                           plan["method"], filename, row["key"], digest))
+                           *decision, plan["method"], filename, row["key"], digest))
     return ("Задание", "Вариант", "Делянка", "Проба", "Параллель", "Показатель", "Значение",
             "Единица", "Комментарий", "План и факт", "Адрес", "Вид записи", "Квалификатор",
-            "Числовой предел", "Методика", "Файл", "Ключ строки", "Квитанция"), result
+            "Числовой предел", *odses_review.HEADERS, "Методика", "Файл", "Ключ строки", "Квитанция"), result
