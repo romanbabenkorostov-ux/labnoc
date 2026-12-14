@@ -32,6 +32,10 @@ class Research(unittest.TestCase):
             book.save(file)
         return file, exchange.receive(self.path, file)
 
+    def test_keyboard(self):
+        from checks.report_keyboard import verify
+        verify(self)
+
     def test_versions(self):
         file, digest = self.book("Гипотеза <1>")
         target = self.root / "Отчёт.html"
