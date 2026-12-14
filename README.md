@@ -2,7 +2,7 @@
 
 **Полевые опыты** откройте через «Данные» → «Полевые опыты…». В отдельном комплекте запустите FieldLab.exe. Для знакомства откройте «Демо», для работы выберите «Новый опыт».
 
-[Первый опыт](field/start.html) · [Презентация](docs/LabNOC-Field.pptx) · [Архитектура, SQLite и обмен](docs/field-data.md) · [Сборка и восстановление](docs/field-build.md) · [Изменения](CHANGELOG.md) · [Долг](TECHNICAL_DEBT.md)
+[Первый опыт](field/start.html) · [Презентация](docs/LabNOC-Field.pptx) · [Архитектура, SQLite и обмен](docs/field-data.md) · [Сборка и восстановление](docs/field-build.md) · [Проверенные выпуски](docs/release-field.md) · [Изменения](CHANGELOG.md) · [Долг](TECHNICAL_DEBT.md)
 
 ## С чего начнём?
 
