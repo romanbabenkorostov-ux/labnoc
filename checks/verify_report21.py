@@ -99,9 +99,10 @@ def verify(report, folder):
                                     (report2025.DUPLICATE,)).fetchone()
             assert "chart17.xml" in address and "chart18.xml" in address
             assert book.active.max_row == 73
+            checked = Counter()
             for row in list(book.active.values)[1:]:
                 number, block, idx, point = row[:4]
-                member, digest, name, mode, cell, unit, plus, minus = row[12:]
+                member, digest, name, mode, cell, unit, plus, minus = row[12:20]
                 xml = archive.read(member)
                 assert report21.sha(xml) == digest
                 series = list(ET.fromstring(xml).iter(CHART + "ser"))[idx]
@@ -114,7 +115,29 @@ def verify(report, folder):
                 obs, = read_package(data)["lab:elementaryExperiment"]["lab:observations"]
                 assert obs["lab:role"] == "chart" and obs["lab:value"] == row[8]
                 assert member in obs["lab:address"] and cell in obs["lab:address"]
-            print("72 точки сверены с XML, повторный выпуск проверен")
+                if mode == "External":
+                    assert not any(row[20:])
+                    continue
+                checked[name] += 1
+                assert row[20] == report21.sha(archive.read("word/embeddings/" + name))
+                assert row[20] in obs["lab:address"]
+                assert row[21] == f"Sheet1!B{4 + point}"
+                assert row[22] == row[23] == cell.replace("!C", "!D").replace("!H", "!I")
+                assert row[24:] == (row[8], row[5], plus, minus, "Совпадает")
+            assert len(checked) == 4 and set(checked.values()) == {8}
+            print("72 точки сверены с XML, 32 со встроенными книгами, повторный выпуск проверен")
+
+        data = {"Книга": "тест.xlsx", "Ячейка": "Лист!A2", "number": "2.3.13", "Часть DOCX": "test.xml"}
+        notes = []
+        report2025.compare_cells(data, {"Лист!A2": "0"}, [("Значение", "Лист!A2", "1"),
+                                 ("Планка +", "Лист!B2", "0")], notes)
+        assert data["Значение XLSX"] == "0" and data["Планка + XLSX"] is None
+        with closing(pair.connect(db)) as conn, conn:
+            record = [(data, 861, (0, 1, "chart", notes))]
+            report21.register_questions(conn, expected_digest, record)
+            address, note = conn.execute("SELECT entity_id,question FROM odses_review_question WHERE question=?",
+                                         (notes[0],)).fetchone()
+            assert "ряд 0 · точка 1" in address and "Лист!A2" in note and "нет значения" in note
 
 
 if __name__ == "__main__":
