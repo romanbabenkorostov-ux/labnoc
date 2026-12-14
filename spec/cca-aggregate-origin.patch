@@ -1,0 +1,24 @@
+--- a/core/soil_lab/report.py
++++ b/core/soil_lab/report.py
+@@ -96,3 +96,4 @@
+             "LEFT JOIN sampling_point sp ON sp.point_id=e.point_id "
+-            "WHERE c.project_code=? AND m.analyte_code<>'aggregate_fraction_mass_g' "
++            "WHERE c.project_code=? AND m.data_origin IN ('observed', 'transcribed') "
++            "AND m.analyte_code<>'aggregate_fraction_mass_g' "
+             "AND m.analyte_code<>'aggregate_sample_mass_g'", (project_code,)):
+--- a/core/soil_lab/pits_report.py
++++ b/core/soil_lab/pits_report.py
+@@ -66,3 +66,4 @@
+             "ON e.event_id = s.event_id JOIN campaign c ON c.campaign_id = e.campaign_id "
+-            "WHERE c.project_code = ? AND m.analyte_code = ? AND m.status = 'valid'")
++            "WHERE c.project_code = ? AND m.analyte_code = ? AND m.status = 'valid' "
++            "AND m.data_origin IN ('observed', 'transcribed')")
+     for code, topsoil in AHS:
+--- a/core/experiment/readiness.py
++++ b/core/experiment/readiness.py
+@@ -325,3 +325,4 @@
+                      "JOIN sampling_event e USING(event_id) JOIN campaign c USING(campaign_id) WHERE "
+-                     "c.project_code = ? AND m.analyte_code = 'bulk_density_g_cm3'", (pc,))
++                     "c.project_code = ? AND m.analyte_code = 'bulk_density_g_cm3' "
++                     "AND m.status = 'valid' AND m.data_origin IN ('observed', 'transcribed')", (pc,))
+     bd = rows[0][0] if rows and rows[0][0] else None
