@@ -1,4 +1,4 @@
-"""Выпуск адресных карточек таблиц 2.1.8–2.1.17 из сверенного отчёта 2025 года."""
+"""Выпуск адресных карточек таблиц 2.1.1–2.1.17 из сверенного отчёта 2025 года."""
 import argparse
 from collections import Counter
 from contextlib import closing
@@ -18,11 +18,13 @@ from .report_index import WORD, text
 from .workspace_pair import connect
 
 REGISTRY = Path(__file__).resolve().parents[1] / "spec/report-2025-section-2-1.json"
-TITLE = "ЛабНОЦ 2025 · Раздел 2.1 · ПАУ, металлы и морфометрия"
+TITLE = "ЛабНОЦ 2025 · Раздел 2.1 · Среда, дизайн, методики и результаты"
 ALIAS = "case-report-2025-section-21.html"
-EXPECTED = {295: 180, 320: 180, 348: 180, 364: 90, 380: 84, 384: 176,
+EXPECTED = {84: 12, 91: 6, 165: 18, 175: 16, 200: 20, 250: 75, 269: 50, 272: 25,
+            295: 180, 320: 180, 348: 180, 364: 90, 380: 84, 384: 176,
             386: 112, 409: 72, 412: 12, 594: 24, 606: 30, 615: 24}
 QUESTIONS = {
+    175: "Укажите единицы и расшифровку структурных параметров образца.",
     295: "Какая единица использована для отдельных ПАУ? В тексте блока 286 суммы приведены в нг/г.",
     320: "Подтвердите единицу для отдельных ПАУ. В блоке 306 суммы приведены в нг/г.",
     348: "Какие исходные пробы, формула и правило округления использованы для коэффициента?",
@@ -131,11 +133,107 @@ def entries(block, rows):
                 notes.append("Обозначает ли П перекись водорода?")
             if "±" in row[col - 1]:
                 notes.append("Как определена величина после ± и сколько независимых повторностей учтено?")
-            yield n, col, role, variant, group, indicator, row[col - 1], " ".join(notes)
+            yield n, col, role, variant, group, indicator, row[col - 1], notes
 
 
-KINDS = {"publication": "Опубликованное значение", "reference": "Справочные данные",
+KINDS = {"environment": "Характеристика среды", "design": "Вариант опыта",
+         "image": "Запись с изображения", "material": "Параметр образца",
+         "method": "Параметр методики", "publication": "Опубликованное значение", "reference": "Справочные данные",
          "coefficient": "Производный коэффициент", "regression": "Параметр регрессии"}
+
+
+def early_entries(table, body, archive):
+    """Сохранить текст и адреса реестра, включая расшифровки изображений."""
+    number = table["number"]
+    if "figures" in table:
+        figure, = table["figures"]
+        index = table["body_block"]
+        if sha(archive.read(figure["member"])) != figure["sha256"]:
+            raise ValueError(f"Изменилась иллюстрация {number}")
+        for n, row in enumerate(figure["rows"], 1):
+            for col, (label, value) in enumerate(zip(figure["headers"], row, strict=True), 1):
+                if col == 1:
+                    continue
+                notes = ("Что означает столбец A и в каких единицах он приведён?",) if label == "A" else ()
+                yield table, index, (n, col, "image", row[0], figure["area"], label, value, notes)
+        return
+    if "body_block" in table:
+        index = table["body_block"]
+        rows = list(grid(body[index - 1]))
+        for item in table.get("observations", []):
+            n, col = item["row"], item["column"]
+            value = item["source_literal"]
+            if rows[n - 1][col - 1][0] != value or rows[n - 1][0][0] != item["sample"]:
+                raise ValueError(f"Проверьте адрес {number}, строка {n}, столбец {col}")
+            role = "environment" if index == 84 else "material"
+            notes = (QUESTIONS[index],) if index in QUESTIONS else ()
+            yield table, index, (n, col, role, item["sample"], "", item["parameter"], value, notes)
+        for item in table.get("variants", []):
+            n = item["row"]
+            fields = [item[k] for k in ("variant", "abbreviation", "principle")]
+            if [v for v, _ in rows[n - 1]] != fields:
+                raise ValueError(f"Проверьте вариант {number}, строка {n}")
+            yield table, index, (n, 2, "design", fields[0], fields[2], "Сокращение", fields[1], ())
+        return
+    header = table["blocks"][0]["header_rows"]
+    labels = header[0]
+    if number == "2.1.6":
+        labels = [*labels[:2], *(labels[2] + " · " + s for s in header[1][2:4]), *labels[3:]]
+    for block in table["blocks"]:
+        index = block["body_block"]
+        original = list(grid(body[index - 1]))
+        for item in block["rows"]:
+            n, cells = item["row"], item["cells"]
+            if [v for v, _ in original[n - 1]] != [" ".join(v.split()) for v in cells]:
+                raise ValueError(f"Проверьте строку {n} блока {index}")
+            for col, (label, value) in enumerate(zip(labels, cells, strict=True), 1):
+                if col == 1:
+                    continue
+                notes = []
+                if label in ("LOD", "LOQ"):
+                    notes.append("В каких единицах и для какой матрицы заданы LOD и LOQ?")
+                if value == "-":
+                    notes.append("Что означает прочерк в графе температуры кипения?")
+                role = "reference" if index == 250 else "method"
+                yield table, index, (n, col, role, cells[0], "", label, value, notes)
+
+
+def questions(records):
+    grouped = {}
+    for table, block, record in records:
+        n, col, *_, notes = record
+        for note in notes:
+            key = table["number"], block, note
+            grouped.setdefault(key, {}).setdefault(n, []).append(col)
+    for (number, block, note), rows in grouped.items():
+        positions = "; ".join(f"{n} ({','.join(map(str, cols))})" for n, cols in rows.items())
+        address = f"Отчёт 2025 · {number} · блок {block} · строки (столбцы) {positions}"
+        yield "LABNOC", address, note
+    yield "2025.big", "Таблицы 2.1.8, 2.1.12 и Лист1 NPK", "Совпадают ли делянки и сроки отбора?"
+    yield "2025.small", "Рисунок 2.3.10 · подвижный фосфор · точки 0–3", (
+        "Какие строки вошли в каждую точку? Какую формулу и правило округления применили?")
+    yield "1.5.4", "1.5.4 · лист ИПБС Cu разной формы и размеров", (
+        "Как получены значения с длинной дробной частью? Где исходные замеры?")
+    yield "1.5.4", "1.5.4 · ragged.7000.*", (
+        "В описании указано missing, в поставке шесть строк planned. Какие сочетания выполнялись?")
+    yield "3.3", "3.3 · Cu 7000 нм", "Предусмотрены ли нормативы для этого размера?"
+    for code in ("1.1.pest", "1.2.pah", "1.2.adapt", "1.3.micro", "1.4.sorb", "1.6.synth"):
+        yield code, f"Раздел 1 · {code}", "Где доступны первичные таблицы, уровни факторов и план опыта?"
+    yield "LABNOC", "Отчёт 2025 · таблицы 2.1.6 и 2.1.7", (
+        "Как сопоставить написания «Дибенз(a,h)антрацен» и «Дибенз(а,h)антрацен»?")
+
+
+def register_questions(db, digest, records):
+    batches = db.execute("SELECT DISTINCT batch FROM odses_data_file WHERE checksum_sha256=?", (digest,))
+    for batch, in batches:
+        experiments = dict(db.execute("SELECT code,id FROM odses_experiment WHERE batch=?", (batch,)))
+        for code, address, question in questions(records):
+            key = "report21:" + sha(json.dumps([code, address, question]).encode())
+            db.execute("""INSERT INTO odses_review_question
+                          (batch,id,experiment_id,entity_table,entity_id,question,addressee_role)
+                          VALUES (?,?,?,'data_file',?,?,'автор')
+                          ON CONFLICT(batch,id) DO NOTHING""",
+                       (batch, key, experiments.get(code, experiments.get("LABNOC")), address, question))
 
 
 def extract(report):
@@ -144,7 +242,9 @@ def extract(report):
         raise ValueError("Для этой редакции отчёта требуется повторная сверка")
     with ZipFile(report) as archive:
         body = ET.fromstring(archive.read("word/document.xml")).find(WORD + "body")
-    for table in registry["tables"]:
+        for table in registry["tables"][:7]:
+            yield from early_entries(table, body, archive)
+    for table in registry["tables"][7:]:
         for block in table.get("blocks", []):
             index = block["body_block"]
             if index in EXPECTED:
@@ -164,12 +264,14 @@ def publish(database, report, directory):
         raise FileExistsError("Для выпуска укажите новый каталог редакции")
     with closing(connect(database)) as db, db, closing(Workbook()) as book:
         db.execute("BEGIN IMMEDIATE")
+        register_questions(db, sources[0]["sha256"], records)
         sheet = book.active
         sheet.title = "Раздел 2.1"
-        sheet.append(("Таблица", "Блок", "Строка", "Столбец", "Вид", "Вариант или ПАУ",
+        sheet.append(("Таблица", "Блок", "Строка", "Столбец", "Вид", "Вариант, образец или ПАУ",
                       "Группа", "Показатель", "Исходная запись", "Вопрос автору", "UUID", "SHA-256 DOCX"))
         for table, block, record in records:
-            n, col, role, variant, group, indicator, value, note = record
+            n, col, role, variant, group, indicator, value, notes = record
+            note = " ".join(notes)
             number = table["number"]
             alias = f"report25-b{block}-r{n}-c{col}.html"
             uid = ensure(db, alias)
@@ -177,6 +279,9 @@ def publish(database, report, directory):
             sheet.append((number, block, n, col, kind, variant, group, indicator, value, note, uid,
                           sources[0]["sha256"]))
             where = f"Таблица {number} · блок {block} · строка {n} · столбец {col}"
+            if role == "image":
+                figure, = table["figures"]
+                where += f" · {figure['member']} · строка данных · SHA-256 {figure['sha256']}"
             condition = " · ".join(filter(None, (variant, group)))
             title = f"{number} · {condition} · {indicator}"
             body = ('<!doctype html><html lang="ru"><meta charset="utf-8"><body>'

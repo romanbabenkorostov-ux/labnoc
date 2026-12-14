@@ -15,13 +15,30 @@ def verify(report, folder):
     with TemporaryDirectory(dir=folder) as tmp:
         root = Path(tmp)
         db = pair.discover(root)
+        digest = pair.filehash(report)
+        with closing(pair.connect(db)) as conn, conn:
+            conn.execute("INSERT INTO odses_package VALUES ('test','2026-12-14',X'00')")
+            conn.execute("""INSERT INTO odses_data_file(batch,id,checksum_sha256)
+                            VALUES ('test','report',?)""", (digest,))
+            conn.execute("""INSERT INTO odses_experiment(batch,id,kind,code,title)
+                            VALUES ('test','root','research','LABNOC','Тест')""")
         page = report21.publish(db, report, root / "export")
         register_html(db, page)
         with closing(pair.connect(db, True)) as conn:
             cards = {alias: read_package(content) for alias, content in
                      conn.execute("SELECT filename,content FROM html_package")}
-            assert len(cards) == 1165
+            assert len(cards) == sum(report21.EXPECTED.values()) + 1
             assert not conn.execute("PRAGMA foreign_key_check").fetchall()
+        with closing(pair.connect(db)) as conn, conn:
+            records = list(report21.extract(report))
+            count, = conn.execute("SELECT count(*) FROM odses_review_question").fetchone()
+            assert count == len(list(report21.questions(records))) > 0
+            key, = conn.execute("SELECT id FROM odses_review_question LIMIT 1").fetchone()
+            conn.execute("UPDATE odses_review_question SET status='answered',answer='Тест' WHERE id=?", (key,))
+            report21.register_questions(conn, digest, records)
+            assert conn.execute("SELECT count(*) FROM odses_review_question").fetchone() == (count,)
+            assert conn.execute("SELECT status,answer FROM odses_review_question WHERE id=?",
+                                (key,)).fetchone() == ("answered", "Тест")
         counts = Counter()
         with closing(load_workbook(page.with_suffix(".xlsx"), read_only=True)) as book:
             for row in book.active.iter_rows(min_row=2, values_only=True):
@@ -33,6 +50,8 @@ def verify(report, folder):
                 assert report21.KINDS[obs["lab:role"]] == kind
                 counts[block] += 1
         assert counts == report21.EXPECTED
+        assert "image17.png" in cards["report25-b200-r5-c5.html"]["lab:searchText"]
+        assert "LOQ" in cards["report25-b272-r1-c4.html"]["lab:title"]
         assert "Стебли" in cards["report25-b320-r10-c16.html"]["lab:title"]
         assert "НБ" in cards["report25-b320-r6-c2.html"]["lab:searchText"]
         assert "Ni · Обменные · НрП" in cards["report25-b386-r5-c2.html"]["lab:title"]
