@@ -1,10 +1,10 @@
-﻿"""Двусторонняя сверка XLSX labnoc с публичным профилем digital_shadow."""
+﻿"""Двусторонняя сверка заданий XLSX и квитанций JSON-LD с профилями digital_shadow."""
 import argparse
 import json
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
-from subprocess import run
+from subprocess import PIPE, run
 import sys
 from tempfile import TemporaryDirectory
 
@@ -13,6 +13,26 @@ from openpyxl import Workbook, load_workbook
 from checks.verify_receipt import SPEC, verify as verify_receipt
 from checks.verify_work_order import example
 from labnoc import work_profile
+
+
+def check_receipts(repo, paths):
+    checker = repo / "scripts/check_receipt.py"
+    if not checker.is_file():
+        raise ValueError("В выбранной копии digital_shadow отсутствует scripts/check_receipt.py")
+    profile = repo / "odses"
+    examples = (SPEC / "receipt.example.jsonld", profile / "receipt.example.jsonld")
+    for path in (*examples, *paths):
+        doc = json.loads(path.read_bytes())
+        count = verify_receipt(doc, profile=profile)
+        result = run([sys.executable, checker, path, "--json"], stdout=PIPE, check=True, timeout=120)
+        returned = json.loads(result.stdout)
+        if json.dumps(returned, sort_keys=True) != json.dumps(doc, sort_keys=True):
+            raise ValueError("После чтения в digital_shadow изменились данные квитанции")
+        if path in examples:
+            kinds = {row["result:kind"] for row in returned["observations"]}
+            if kinds != {"numeric", "text", "missing", "upperBound", "belowLOD", "belowLOQ"}:
+                raise ValueError("В учебной квитанции должны быть все шесть видов записей")
+        print(f"Двустороннее чтение Receipt — {count} наблюдений", flush=True)
 
 
 def verify(repo):
@@ -49,4 +69,12 @@ def verify(repo):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("public_repo", type=Path)
-    verify(parser.parse_args().public_repo)
+    parser.add_argument("--receipt", type=Path, nargs="*", metavar="JSONLD",
+                        help="Сверить оба учебных примера Receipt и дополнительные квитанции")
+    args = parser.parse_args()
+    verify(args.public_repo)
+    if args.receipt is not None:
+        try:
+            check_receipts(args.public_repo, args.receipt)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
