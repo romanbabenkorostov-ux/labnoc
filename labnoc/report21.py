@@ -136,7 +136,7 @@ def entries(block, rows):
             yield n, col, role, variant, group, indicator, row[col - 1], notes
 
 
-KINDS = {"environment": "Характеристика среды", "design": "Вариант опыта",
+KINDS = {"summary": "Сводное значение", "environment": "Характеристика среды", "design": "Вариант опыта",
          "image": "Запись с изображения", "material": "Параметр образца",
          "method": "Параметр методики", "publication": "Опубликованное значение", "reference": "Справочные данные",
          "coefficient": "Производный коэффициент", "regression": "Параметр регрессии"}
@@ -209,6 +209,8 @@ def questions(records):
         positions = "; ".join(f"{n} ({','.join(map(str, cols))})" for n, cols in rows.items())
         address = f"Отчёт 2025 · {number} · блок {block} · строки (столбцы) {positions}"
         yield "LABNOC", address, note
+    if not any(block in EXPECTED for _, block, _ in records):
+        return
     yield "2025.big", "Таблицы 2.1.8, 2.1.12 и Лист1 NPK", "Совпадают ли делянки и сроки отбора?"
     yield "2025.small", "Рисунок 2.3.10 · подвижный фосфор · точки 0–3", (
         "Какие строки вошли в каждую точку? Какую формулу и правило округления применили?")
@@ -228,7 +230,8 @@ def register_questions(db, digest, records):
     for batch, in batches:
         experiments = dict(db.execute("SELECT code,id FROM odses_experiment WHERE batch=?", (batch,)))
         for code, address, question in questions(records):
-            key = "report21:" + sha(json.dumps([code, address, question]).encode())
+            prefix = "report21:" if records[0][1] in EXPECTED else "report2025:"
+            key = prefix + sha(json.dumps([code, address, question]).encode())
             db.execute("""INSERT INTO odses_review_question
                           (batch,id,experiment_id,entity_table,entity_id,question,addressee_role)
                           VALUES (?,?,?,'data_file',?,?,'автор')
@@ -256,6 +259,10 @@ def publish(database, report, directory):
     records = list(extract(report))
     if Counter(index for _, index, _ in records) != EXPECTED:
         raise ValueError("Изменилось количество адресованных ячеек")
+    return publish_records(database, report, directory, records, ALIAS, TITLE, "Раздел 2.1")
+
+
+def publish_records(database, report, directory, records, catalog, heading, sheet_name, objects=()):
     sources = [source(report)]
     members = []
     links = {}
@@ -266,7 +273,7 @@ def publish(database, report, directory):
         db.execute("BEGIN IMMEDIATE")
         register_questions(db, sources[0]["sha256"], records)
         sheet = book.active
-        sheet.title = "Раздел 2.1"
+        sheet.title = sheet_name
         sheet.append(("Таблица", "Блок", "Строка", "Столбец", "Вид", "Вариант, образец или ПАУ",
                       "Группа", "Показатель", "Исходная запись", "Вопрос автору", "UUID", "SHA-256 DOCX"))
         for table, block, record in records:
@@ -303,13 +310,22 @@ def publish(database, report, directory):
         sheet.auto_filter.ref = sheet.dimensions
         for col, width in zip("ABCDEFGHIJKL", (13, 10, 10, 11, 30, 33, 18, 54, 25, 75, 40, 68)):
             sheet.column_dimensions[col].width = width
-        name = ensure(db, ALIAS)
+        if objects:
+            index = book.create_sheet("Рисунки и формулы")
+            index.append(("Вид", "Блок", "Блок подписи", "Подпись", "Часть DOCX", "SHA-256 части"))
+            for item in objects:
+                index.append(item)
+            index.freeze_panes = "D2"
+            index.auto_filter.ref = index.dimensions
+            for col, width in zip("ABCDEF", (20, 10, 17, 90, 38, 68)):
+                index.column_dimensions[col].width = width
+        name = ensure(db, catalog)
         page = directory / (name + ".html")
         body = ('<!doctype html><html lang="ru"><meta charset="utf-8"><body>'
-                f'<h1>{TITLE}</h1><p>Выберите строку, чтобы сохранить карточку с адресом в отчёте.</p>'
+                f'<h1>{escape(heading)}</h1><p>Выберите строку, чтобы сохранить карточку с адресом в отчёте.</p>'
                 + "".join(f"<details><summary>{escape(caption)} ({len(items)})</summary><ul>"
                           + "".join(items) + "</ul></details>" for caption, items in links.items()))
-        data = pack(body, ALIAS, TITLE, sources, [], members)
+        data = pack(body, catalog, heading, sources, [], members)
         with TemporaryDirectory(dir=directory.parent) as tmp:
             stage = Path(tmp) / "edition"
             stage.mkdir()
