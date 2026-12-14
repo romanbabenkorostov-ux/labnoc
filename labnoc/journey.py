@@ -27,6 +27,10 @@ QPushButton:hover, QPushButton#answer:hover {background:#e5f2e7;border-color:#33
 QPushButton#primary:hover {background:#19725c}
 QWizard, QWizardPage {background:#f5f6ef;color:#173c34}
 QWizard QLabel {color:#173c34;font:11pt 'Segoe UI'}
+QWizard QGroupBox {font:bold 10pt 'Segoe UI';color:#173c34}
+QWizard QRadioButton {font:10.5pt 'Segoe UI';color:#173c34;padding:2px 6px;border:2px solid transparent;border-radius:6px}
+QWizard QRadioButton:checked {background:#d9ecda;color:#114538;border-color:#196249}
+QWizard QRadioButton:focus {border-color:#bd671c}
 QWizard QLineEdit, QWizard QComboBox, QWizard QSpinBox, QWizard QPlainTextEdit {
     background:white;color:#193e34;font:11pt 'Segoe UI';border:1px solid #8da49a;border-radius:6px;padding:6px}
 QWizard QSpinBox QLineEdit, QWizard QComboBox QLineEdit {border:none;padding:0}

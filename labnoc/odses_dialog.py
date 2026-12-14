@@ -156,8 +156,8 @@ def reply(window):
         window.status.setText("Ответ добавлен в историю вопроса.")
 
 
-def form(window, title, labels, initial, action):
-    from PySide6.QtWidgets import QWizard, QWizardPage, QListWidget
+def wizard(window, title, action):
+    from PySide6.QtWidgets import QWizard
 
     dialog = QWizard(window)
     dialog.setWizardStyle(QWizard.WizardStyle.ClassicStyle)
@@ -174,6 +174,13 @@ def form(window, title, labels, initial, action):
             dialog.button(role).setStyleSheet(
                 "QPushButton:enabled {background:#105848;color:white} QPushButton:enabled:hover {background:#19725c}")
 
+    return dialog
+
+
+def form(window, title, labels, initial, action):
+    from PySide6.QtWidgets import QWizardPage, QListWidget
+
+    dialog = wizard(window, title, action)
     if initial:
         steps = [
             ("Кто участвует в опыте?", "Укажите проект и тех, кто ставит и выполняет задание.",
@@ -443,60 +450,127 @@ def trace(window):
 
 
 def review(window):
+    from PySide6.QtWidgets import QWizardPage, QVBoxLayout, QHBoxLayout, QGroupBox, QRadioButton
     from . import odses_review as reviews
-    from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QLabel
-    index = window.table.currentRow()
-    if index < 0:
-        raise ValueError("Выберите строку возврата.")
-    reviews.require_expert()
+
+    selected = window.table.selectionModel().selectedRows()
+    if len(selected) != 1:
+        raise ValueError("Выберите одну строку возврата.")
+    index = selected[0].row()
     row = dict(zip(window.headers, window.visible[index]))
-    dialog = QDialog(window)
-    dialog.setWindowTitle("Решение эксперта")
-    dialog.resize(610, 340)
-    layout = QFormLayout(dialog)
-    for field in ("Показатель", "Вариант", "Проба", "Параллель", "Значение", "Единица", "Адрес", "Статус значения", "Итог проверки", "Версия"):
-        value = row[field]
-        if field == "Статус значения":
-            value = reviews.STATUSES.get(value, "Не назначен")
-        if field == "Итог проверки":
-            value = reviews.OUTCOMES.get(value, "Не проверено")
-        label = QLabel("Пропуск" if value is None else str(value))
-        label.setTextFormat(Qt.PlainText)
-        label.setWordWrap(True)
-        layout.addRow(field, label)
-    status = QComboBox()
-    for code, text in reviews.STATUSES.items():
-        if row["Значение"] is not None or code == "not_measured":
-            status.addItem(text, code)
-    status.setCurrentIndex(-1)
-    layout.addRow("Новый статус значения", status)
-    outcome = QComboBox()
-    for code, text in reviews.OUTCOMES.items():
-        outcome.addItem(text, code)
-    outcome.setCurrentIndex(-1)
-    layout.addRow("Новый итог проверки", outcome)
+    try:
+        reviews.require_expert()
+    except PermissionError:
+        expert = False
+    else:
+        expert = True
+
+    dialog = wizard(window, "Проверка результата", "Записать решение" if expert else "Закрыть")
+    source = QWizardPage()
+    prefix = "1 из 3　" if expert else ""
+    source.setTitle(f'<span style="font-size:15pt;color:#145545">{prefix}Что сообщил исполнитель?</span>')
+    source.setSubTitle("Сверьте значение, условия и комментарий. Исходная запись сохранится без изменений."
+                       if expert else f"Только просмотр. Для записи решения нужна группа Windows {reviews.GROUP}.")
+    dialog.addPage(source)
+    raw = row["Значение"]
+    result = "Пропуск" if raw is None else f'{raw} {row["Единица"]}'
+    identity = f'{row["Показатель"]} — {result}\n{row["Вариант"]} · делянка {row["Делянка"]} · проба {row["Проба"]} · параллель {row["Параллель"]}'
+    details = QPlainTextEdit()
+    details.setAccessibleName("Исходный результат и последнее решение")
+    details.setReadOnly(True)
+    details.setTabChangesFocus(True)
+    lines = [identity, f'{row["Файл"]} · {row["Адрес"]}', "", f'Вид записи — {row["Вид записи"]}',
+             f'Комментарий исполнителя — {row["Комментарий"] or "нет"}',
+             f'Методика — {row["Методика"]}', f'План и факт — {row["План и факт"]}', ""]
+    if row["Версия"]:
+        lines += [f'Последнее решение · версия {row["Версия"]} · {row["Дата UTC"]} UTC',
+                  reviews.STATUSES[row["Статус значения"]], reviews.OUTCOMES[row["Итог проверки"]],
+                  f'Основание — {row["Основание"]}']
+    else:
+        lines.append("Решения эксперта пока нет.")
+    details.setPlainText("\n".join(lines))
+    QVBoxLayout(source).addWidget(details)
+    if not expert:
+        dialog.setOption(dialog.WizardOption.NoCancelButton)
+        dialog.exec()
+        return
+
+    class Assessment(QWizardPage):
+        def isComplete(self):
+            return bool(choice(status) and choice(outcome) and reason.toPlainText().strip())
+
+    page = Assessment()
+    page.setTitle('<span style="font-size:15pt;color:#145545">2 из 3　Как вы оцениваете запись?</span>')
+    page.setSubTitle("Выберите статус и итог. Для пропуска доступно только «Не измерено»."
+                     if raw is None else "Оцените значение и отдельно укажите итог проверки этой записи.")
+    layout = QVBoxLayout(page)
+    context = QPlainTextEdit()
+    context.setReadOnly(True)
+    context.setAccessibleName("Оцениваемая запись")
+    context.setTabChangesFocus(True)
+    context.setFixedHeight(64)
+    context.setPlainText(identity)
+    layout.addWidget(context)
+    groups = QHBoxLayout()
+    layout.addLayout(groups)
+
+    def options(title, choices):
+        box = QGroupBox(title)
+        groups.addWidget(box)
+        column = QVBoxLayout(box)
+        buttons = {}
+        for code, text in choices.items():
+            button = QRadioButton(text)
+            button.setObjectName(code)
+            column.addWidget(button)
+            buttons[code] = button
+            button.toggled.connect(page.completeChanged)
+        column.addStretch()
+        return buttons
+
+    def choice(buttons):
+        return next((code for code, button in buttons.items() if button.isChecked()), None)
+
+    status = options("Статус значения", reviews.STATUSES if raw is not None else
+                     {"not_measured": reviews.STATUSES["not_measured"]})
+    outcome = options("Итог проверки", reviews.OUTCOMES)
     reason = QPlainTextEdit()
-    layout.addRow("Основание", reason)
-    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-    save = buttons.button(QDialogButtonBox.Ok)
-    save.setText("Записать решение")
-    save.setEnabled(False)
+    reason.setTabChangesFocus(True)
+    reason.setAccessibleName("Основание решения")
+    reason.setPlaceholderText("Укажите, на чём основано решение. Например, на сверке с журналом измерений.")
+    reason.textChanged.connect(page.completeChanged)
+    layout.addWidget(QLabel("Основание решения"))
+    layout.addWidget(reason)
+    dialog.addPage(page)
 
-    def validate():
-        save.setEnabled(bool(status.currentData() and outcome.currentData() and reason.toPlainText().strip()))
+    class Confirmation(QWizardPage):
+        def initializePage(self):
+            summary.setPlainText("\n".join([identity, f'{row["Файл"]} · {row["Адрес"]}', "",
+                reviews.STATUSES[choice(status)], reviews.OUTCOMES[choice(outcome)], "",
+                reason.toPlainText().strip()]))
 
-    status.currentIndexChanged.connect(validate)
-    outcome.currentIndexChanged.connect(validate)
-    reason.textChanged.connect(validate)
-    buttons.accepted.connect(dialog.accept)
-    buttons.rejected.connect(dialog.reject)
-    layout.addRow(buttons)
-    if dialog.exec() == QDialog.Accepted:
-        reviews.decide(window.path, row["Квитанция"], row["Ключ строки"], row["Версия"],
-                       status.currentData(), outcome.currentData(), reason.toPlainText())
-        window.refresh()
-        window.status.setText("Решение записано. История доступна в разделе «ODSES · Решения экспертов».")
+    confirm = Confirmation()
+    confirm.setTitle('<span style="font-size:15pt;color:#145545">3 из 3　Всё верно?</span>')
+    confirm.setSubTitle(f'Будет записана версия {row["Версия"] + 1}. Для исправлений вернитесь назад.')
+    summary = QPlainTextEdit()
+    summary.setReadOnly(True)
+    summary.setTabChangesFocus(True)
+    summary.setAccessibleName("Решение перед записью")
+    QVBoxLayout(confirm).addWidget(summary)
+    dialog.addPage(confirm)
+    if dialog.exec() != QDialog.Accepted:
+        return
+    reviews.decide(window.path, row["Квитанция"], row["Ключ строки"], row["Версия"],
+                   choice(status), choice(outcome), reason.toPlainText())
+    window.refresh()
+    for i, values in enumerate(window.visible):
+        if values[-1] == row["Квитанция"] and values[window.headers.index("Версия")] == 0:
+            window.table.selectRow(i)
+            window.review_button.setFocus()
+            window.status.setText("Решение записано. Выбрана первая непроверенная строка этой книги в выборке.")
+            break
+    else:
+        window.status.setText("Решение записано. В выборке по этой книге больше нет непроверенных строк.")
 
 
 def issue(window):

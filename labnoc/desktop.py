@@ -113,7 +113,7 @@ class Desktop(QWidget):
         self.reply_button.hide()
         self.reply_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.reply(self)))
         search_actions.addWidget(self.reply_button)
-        self.review_button = QPushButton("Решение эксперта по строке…")
+        self.review_button = QPushButton("Проверить строку…")
         self.review_button.hide()
         self.review_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.review(self)))
         search_actions.addWidget(self.review_button)
@@ -252,7 +252,7 @@ class Desktop(QWidget):
             odses_profiles.SECTION: "Выберите вариант. Проверьте расчёт класса или сравните условия по выбранной ячейке.",
             odses_profiles.HISTORY: "Выберите совпадение или черновик. Затем нажмите «Задание по выбранной строке…».",
             odses_exchange.ORDERS: "Выберите задание. «Экспорт HTML» сохранит план со встроенной книгой Excel.",
-            odses_exchange.RETURNS: "Выберите строку, чтобы проверить решение эксперта или выгрузить квитанцию всей книги.",
+            odses_exchange.RETURNS: "Выберите строку и нажмите «Проверить строку…», чтобы сверить результат, условия и решение эксперта.",
             "ODSES · Черновики методик": "Одна строка на источник. Сохраните выборку XLSX для согласования с автором.",
             "ODSES · Методики": "Найдите показатель и сверьте название, единицу и документ. Бланк доступен в «Описать методику».",
         }.get(section, "Введите часть названия или кода. Выборку можно сохранить в Excel.")
@@ -392,6 +392,9 @@ class Desktop(QWidget):
             self.section.setCurrentText(odses_exchange.RETURNS)
             self.refresh()
             self.query.setText(receipt)
+            if self.visible:
+                self.table.selectRow(0)
+                self.review_button.setFocus()
             self.status.setText(f"Принят возврат ODSES · строк {len(self.visible)} · {receipt}")
             return
         self.accept_legacy(name)
