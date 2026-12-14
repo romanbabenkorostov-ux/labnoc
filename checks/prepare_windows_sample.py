@@ -11,6 +11,8 @@ from checks.verify_work_order import example
 
 def prepare(output):
     output.mkdir()
+    for name in ("methods.xlsx", "methods.md"):
+        shutil.copyfile(Path("docs") / name, output / name)
     shutil.copyfile("local/science-sample.sqlite", output / "demo.sqlite")
     from labnoc import ipbs_card
     from labnoc.portable_html import pack
@@ -37,7 +39,7 @@ def prepare(output):
     (output / "start.txt").write_text(
         "Скопируйте всю папку примера в свой рабочий каталог. Откройте demo.sqlite из этой копии. "
         "Найдите Cu, выберите строку и выпустите HTML. Примите results.xlsx. "
-        "В разделе «Принятые результаты» появятся пять учебных строк. demo.kmz содержит учебный документ KML.\n",
+        "В разделе «Принятые результаты» появятся пять учебных строк. demo.kmz содержит учебный документ KML. Инструкция по методикам — methods.md, пример и бланк — methods.xlsx.\n",
         "utf-8-sig")
 
 if __name__ == "__main__":

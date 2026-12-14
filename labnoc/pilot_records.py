@@ -17,6 +17,11 @@ THRESHOLDS = "ODSES · Архивные нормативы"
 SUMMARIES = "ODSES · Сводки"
 
 ODSES = {
+    "ODSES · Методики": (
+        ("Методика", "Показатель", "Единица", "Документ", "Описание", "Класс оборудования", "Ключ", "Редакция"),
+        """SELECT m.title,t.label_ru,m.unit,m.standard_ref,m.description,m.equipment_class,m.id,m.batch
+           FROM odses_method m LEFT JOIN odses_ontology_term t ON t.id=m.result_term_id AND t.batch=m.batch
+           ORDER BY m.title,m.batch,m.id"""),
     THRESHOLDS: (
         ("Код", "Почва", "Объект", "Показатель", "Шкала", "Класс", "От", "До", "Единица",
          "Включая нижнюю границу", "Включая верхнюю границу", "Фон", "Ячейка", "Источник",

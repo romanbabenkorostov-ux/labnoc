@@ -9,6 +9,44 @@ from tempfile import TemporaryDirectory
 from labnoc import cooperation, odses_import, pilot_records, workspace_pair as pair
 
 
+def check_methods(root, raw, sources, plan):
+    from labnoc import odses_profiles as profiles
+    data = json.loads(raw)
+    seed = data["seed"]
+    experiment = next(r for r in seed["experiment"] if r["code"] == "1.5.1")
+    uid = experiment["id"]
+    experiment["method_set_id"] = "training"
+    seed["method_set"] = [dict(id="training", title="Учебный перечень", ontology_id=experiment["ontology_id"])]
+    seed["method_set_item"] = [dict(method_set_id="training", term_id=term, required=required)
+                                for term, required in (("t:incubation_temp", True), ("t:soil_moisture", 1),
+                                                       ("t:weather", False))]
+    cells = [r["id"] for r in seed["design_cell"] if r["experiment_id"] == uid]
+    conditions = seed["experiment_condition"]
+    temp = next(r for r in conditions if r["experiment_id"] == uid and r["term_id"] == "t:incubation_temp")
+    moisture = next(r for r in conditions if r["experiment_id"] == uid and r["term_id"] == "t:soil_moisture")
+    seed["experiment_condition"] = [r for r in conditions if r["experiment_id"] != uid] + [temp]
+    for i, source in enumerate(("set", "measured", "taken_from_literature", "assumed")):
+        seed["experiment_condition"].append(dict(moisture, id=f"test:{i}", scope="design_cell",
+                                                  design_cell_id=cells[i], source_kind=source))
+    seed["experiment_condition"].append(dict(temp, id="duplicate", source_kind="measured"))
+    seed["experiment_condition"].append(dict(id="weather", scope="design_cell", experiment_id=uid,
+        design_cell_id=cells[1], control_mode="uncontrolled", term_id="t:weather"))
+    package = root / "training.json"
+    package.write_text(json.dumps(data), "utf8")
+    path = pair.discover(root / "training")
+    assert odses_import.import_package(path, package, sources, plan) > 0
+    batch = pair.filehash(package)
+    with closing(pair.connect(path, True)) as db:
+        records = profiles.profiles(db)
+        for cell, cls, percent in zip(cells[:5], "ABCCC", [100, 100, 50, 50, 50], strict=True):
+            r = records[batch, cell]
+            assert (r["cls"], r["percent"], r["required_count"]) == (cls, percent, 2), r
+    pages = profiles.details(path, batch, cells[4])[2]
+    assert len(pages["Перечень методики"][1]) == 3
+    assert sum(r[6] == "Да" for r in pages["Перечень методики"][1]) == 1
+    print("Учебный пакет — A, B, C, неполный перечень и повтор термина")
+
+
 def verify(package, sources, plan):
     raw = package.read_bytes()
     assert pair.digest(raw) == odses_import.PILOT_DIGEST
@@ -36,9 +74,19 @@ def verify(package, sources, plan):
             assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
             assert not db.execute("PRAGMA foreign_key_check").fetchall()
             for table, rows in json.loads(raw)["seed"].items():
-                assert db.execute(f"SELECT count(*) FROM odses_{table}").fetchone()[0] == len(rows), table
+                extra = 13 if table == "review_question" else 0
+                assert db.execute(f"SELECT count(*) FROM odses_{table}").fetchone()[0] == len(rows) + extra, table
+            assert db.execute("SELECT count(*) FROM odses_review_question WHERE id LIKE 'repro:methods:%'").fetchone()[0] == 11
+            assert db.execute("SELECT count(*) FROM odses_review_question WHERE id LIKE 'repro:profile:%'").fetchone()[0] == 2
             assert db.execute("SELECT count(*) FROM odses_identity").fetchone()[0] == 19
             assert db.execute("SELECT count(checksum_sha256) FROM odses_data_file").fetchone()[0] == 5
+        from labnoc import odses_profiles
+        headers, profiles = pilot_records.records(second, odses_profiles.SECTION)
+        assert len(profiles) == 195 and all(len(r) == len(headers) and r[2:4] == ("C", None) for r in profiles)
+        assert sum(not r[13] for r in profiles) == 59
+        assert sum("Без контроля" in r[14] for r in profiles) == 16
+        assert len(pilot_records.records(second, "ODSES · Методики")[1]) == 6
+        check_methods(Path(tmp), raw, sources, plan)
         from collections import Counter
         from math import isclose
         from openpyxl import load_workbook

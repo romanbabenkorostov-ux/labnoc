@@ -10,7 +10,8 @@ from .experiment_store import normalize
 
 SECTION = "ODSES · Профили среды"
 HEADERS = ("Код", "Вариант", "Класс", "Полнота, %", "Неизвестно", "Не контролируется",
-           "Основания и вопросы", "Условия", "Оси", "Хеш среды", "Ячейка", "Редакция")
+           "Основания и вопросы", "Условия", "Оси", "Хеш среды", "Набор методик", "Обязательных",
+           "Зачтено", "Исходный профиль", "Сверка с пакетом", "Ячейка", "Редакция")
 RESULTS = ("Совпадение", "Код", "Вариант", "Класс", "Показатель", "Значение", "Единица",
            "Отличия и вопросы", "Эффект и основания", "Адрес", "Ячейка", "Редакция")
 
@@ -53,8 +54,6 @@ def environment(rows, required, axes, issues):
         unit = r["unit"] or r["value_unit"] or ""
         if not r["source_kind"] or (r["value_type"] in ("quantity", "interval") and not unit):
             issues.add("R1 · источник или единица — " + label)
-        if r["value_type"] in ("quantity", "interval") and not unit:
-            unknown.add(term)
         if len(units) > 1:
             issues.add("R8 · разные единицы — " + label)
         if mode == "varied":
@@ -70,7 +69,7 @@ def environment(rows, required, axes, issues):
                       if r[k] is not None and r[k] != ""), None)
         if value is None and (r["range_lo"] is not None or r["range_hi"] is not None):
             value = pair.dumps([r[k] for k in ("range_lo", "range_hi", "range_lo_incl", "range_hi_incl")])
-        if mode == "unknown" or value is None or (
+        if (r["value_type"] in ("quantity", "interval") and not unit) or mode == "unknown" or value is None or (
                 term in required and r["source_kind"] not in ("set", "measured")):
             unknown.add(term)
             continue
@@ -87,7 +86,7 @@ def environment(rows, required, axes, issues):
     for term in uncontrolled:
         issues.add("Без контроля " + term)
     grade_code, percent = grade(required, filled, unknown, uncontrolled)
-    return grade_code, percent, len(unknown), len(uncontrolled), sorted(values)
+    return grade_code, percent, len(unknown), len(uncontrolled), sorted(values), sorted(required & filled)
 
 
 def profiles(db):
@@ -168,21 +167,104 @@ def profiles(db):
         cell = c["batch"], c["id"]
         issues = warnings[exp] | cell_issues[cell]
         rows = grouped[(*exp, None)] + grouped[(*exp, c["id"])]
-        cls, percent, unknown, uncontrolled, values = environment(
-            rows, required[c["batch"], c["method_set_id"]], axes[exp], issues)
+        checklist = required[c["batch"], c["method_set_id"]]
+        cls, percent, unknown, uncontrolled, values, covered = environment(rows, checklist, axes[exp], issues)
         fingerprint = pair.digest(pair.dumps(values).encode()) if values else None
         results[cell] = dict(code=c["experiment"], variant=c["source_label"] or c["code"],
                              cls=cls, percent=percent, unknown=unknown, uncontrolled=uncontrolled,
                              issues=sorted(issues), values=values, axes=levels[cell],
+                             experiment_id=c["experiment_id"], required_count=len(checklist) or None,
+                             filled_count=len(covered) if checklist else None, covered=covered,
                              control=c["is_control"], methods=c["method_set_id"], fingerprint=fingerprint)
     return results
 
 
+def audit(db):
+    supplied = defaultdict(list)
+    for batch, cell, source, cls, count, uncontrolled in db.execute("""
+        SELECT batch,design_cell_id,id,reproducibility_class,unknown_count,uncontrolled_count
+        FROM odses_environment_profile ORDER BY batch,id"""):
+        supplied[batch, cell].append((source, cls, count, uncontrolled))
+    for (batch, cell), profile in profiles(db).items():
+        sources = supplied[batch, cell]
+        differences = []
+        for source, cls, unknown, uncontrolled in sources:
+            for label, value, field in (("Класс", cls, "cls"), ("Неизвестно", unknown, "unknown"),
+                                        ("Без контроля", uncontrolled, "uncontrolled")):
+                if value is not None and value != profile[field]:
+                    differences.append(f"{label} — в пакете {value}, по условиям {profile[field]}")
+        yield batch, cell, profile, sources, differences
+
+
 def overview(db):
-    return HEADERS, [(r["code"], r["variant"], r["cls"], r["percent"], r["unknown"],
-                      r["uncontrolled"], " · ".join(r["issues"]), " / ".join(r["values"]),
-                      " / ".join(r["axes"]), r["fingerprint"], cell, batch)
-                     for (batch, cell), r in profiles(db).items()]
+    rows = []
+    for batch, cell, r, sources, differences in audit(db):
+        origin = " / ".join(f"{key} · {cls or '—'}" for key, cls, _, _ in sources)
+        check = " / ".join(differences) or ("Нет расхождений в указанных полях" if sources else "Нет профиля в пакете")
+        rows.append((r["code"], r["variant"], r["cls"], r["percent"], r["unknown"],
+                     r["uncontrolled"], " · ".join(r["issues"]), " / ".join(r["values"]),
+                     " / ".join(r["axes"]), r["fingerprint"], r["methods"], r["required_count"],
+                     r["filled_count"], origin, check, cell, batch))
+    return HEADERS, rows
+
+
+def register_questions(db, batch):
+    """Один вопрос каждого вида на опыт и редакцию. Ответы остаются неизменными."""
+    grouped = defaultdict(list)
+    previous = db.row_factory
+    try:
+        for version, cell, r, sources, differences in audit(db):
+            if version != batch:
+                continue
+            if not r["required_count"]:
+                grouped[r["experiment_id"], "methods"].append(cell)
+            if differences:
+                grouped[r["experiment_id"], "profile"].append(cell + " · " + " / ".join(differences))
+    finally:
+        db.row_factory = previous
+    for (experiment, kind), entries in grouped.items():
+        if kind == "methods":
+            question = (f"Для {len(entries)} ячеек нет перечня обязательных условий. "
+                        "Укажите редакцию методики, обязательные условия, единицы и основание для каждого этапа.")
+        else:
+            question = "Какие условия следует учитывать в исходном профиле? " + " | ".join(sorted(entries))
+        db.execute("""INSERT INTO odses_review_question
+            (batch,id,experiment_id,entity_table,entity_id,question,addressee_role)
+            VALUES (?,?,?,'experiment',?,?,'автор') ON CONFLICT(batch,id) DO NOTHING""",
+                   (batch, f"repro:{kind}:{experiment}", experiment, experiment, question))
+
+
+def details(path, batch, cell):
+    with closing(pair.connect(path, True)) as db:
+        db.execute("BEGIN")
+        profile = profiles(db).get((batch, cell))
+        if profile is None:
+            raise ValueError("Ячейка не найдена в указанной редакции.")
+        items = db.execute("""SELECT t.label_ru,i.term_id,t.unit,m.title,m.standard_ref,i.required
+            FROM odses_method_set_item i JOIN odses_ontology_term t ON t.batch=i.batch AND t.id=i.term_id
+            LEFT JOIN odses_method m ON m.batch=i.batch AND m.id=i.method_id
+            WHERE i.batch=? AND i.method_set_id=? ORDER BY i.required DESC,t.label_ru""",
+                           (batch, profile["methods"]))
+        checklist = [(label, term, unit, method, ref, "Да" if required else "Нет",
+                      ("Да" if term in profile["covered"] else "Нет") if required else None, cell, batch)
+                     for label, term, unit, method, ref, required in items]
+        facts = [(r["label_ru"], r["control_mode"], r["source_kind"], r["phase"], r["scope"],
+                  r["value_num"], r["category"] or r["value_text"], r["range_lo"], r["range_hi"],
+                  r["unit"] or r["value_unit"], r["gap_reason"], r["term_id"], r["id"],
+                  r["planned_condition_id"], cell, batch)
+                 for r in conditions(db) if r["batch"] == batch and r["experiment_id"] == profile["experiment_id"]
+                 and (r["target"] == cell or (r["scope"] == "experiment" and r["target"] is None))]
+    total = profile["required_count"]
+    explanation = (f"Заполнено {profile['filled_count']} из {total} обязательных условий."
+                   if total else "Нет перечня обязательных условий. Полнота не вычисляется.")
+    title = f"{profile['code']} · {profile['variant']} · класс {profile['cls']}"
+    return title, explanation, {
+        "Перечень методики": (("Условие", "Термин", "Единица", "Методика", "Документ", "Обязательно",
+                               "Зачтено", "Ячейка", "Редакция"), checklist),
+        "Условия из пакета": (("Условие", "Режим", "Источник", "Фаза", "Область", "Число", "Текст или категория",
+                               "От", "До", "Единица", "Пояснение", "Термин", "Запись", "План", "Ячейка", "Редакция"), facts),
+        "Основания": (("Замечание", "Ячейка", "Редакция"), [(i, cell, batch) for i in profile["issues"]]),
+    }
 
 
 def compare(reference, candidate):

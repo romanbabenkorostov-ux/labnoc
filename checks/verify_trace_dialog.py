@@ -22,7 +22,9 @@ def verify(database):
                  (equipment.PASSPORTS, "1.5.3", (45, 27, 1)),
                  (pilot_records.SUMMARIES, "o:182", (1, 3, 1)),
                  (pilot_records.THRESHOLDS, "", (1, 0, 1)),
-                 (odses_trace.OBSERVATIONS, "Расчётное", (1, 0, 1))]
+                 (odses_trace.OBSERVATIONS, "Расчётное", (1, 0, 1)),
+                 ("ODSES · Профили среды", "c:2025.big:K.NrP", (0, 7, 15)),
+                 ("ODSES · Профили среды", "c:3.1.mustard:K.NrP", (0, 0, 1))]
         for section, query, counts in cases:
             window.query.clear()
             window.section.setCurrentText(section)
@@ -36,7 +38,7 @@ def verify(database):
 
             def inspect(dialog):
                 tabs = dialog.findChild(QTabWidget)
-                assert tabs.currentIndex() == (0 if counts[0] else 2)
+                assert tabs.currentIndex() == next(i for i, count in enumerate(counts) if count)
                 save = dialog.findChild(QPushButton)
                 for i, count in enumerate(counts):
                     tabs.setCurrentIndex(i)
