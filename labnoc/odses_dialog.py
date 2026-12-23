@@ -470,13 +470,24 @@ def conclusion(window):
     preview = QTextBrowser()
     preview.setAccessibleName("Опыт, результаты и выводы исследователя")
     preview.setOpenLinks(False)
-    preview.setHtml(snapshot[0])
+    preview.anchorClicked.connect(lambda url: preview.scrollToAnchor(url.fragment()))
+    preview.setHtml(snapshot.page)
     layout.addWidget(preview, 1)
     editor = QWidget()
     form = QFormLayout(editor)
+    baseline = QComboBox()
+    baseline.addItem("Без сравнения", "")
+    for key, row in snapshot.options.items():
+        baseline.addItem(row["result:variant"], key)
+    baseline.setCurrentIndex(baseline.findData(snapshot.baseline))
+    if snapshot.options:
+        form.addRow("С чем сравниваем?", baseline)
+    else:
+        hint.setText("Сравнение доступно для двух вариантов с одним числом на каждый. "
+                     "Сверьте все строки книги и причины пропусков.")
     outcome = QComboBox()
-    outcome.addItems(snapshot[2])
-    outcome.setCurrentIndex(0 if len(snapshot[2]) == 1 else -1)
+    outcome.addItems(snapshot.outcomes)
+    outcome.setCurrentIndex(0 if len(snapshot.outcomes) == 1 else -1)
     outcome.setPlaceholderText("Выберите вывод")
     form.addRow("Итог исследования", outcome)
     explanation = QPlainTextEdit()
@@ -505,25 +516,37 @@ def conclusion(window):
         edit.setVisible(not active)
         export.setVisible(not active)
         if active:
-            outcome.setFocus()
+            if snapshot.options:
+                baseline.setFocus()
+                show_comparison()
+            else:
+                outcome.setFocus()
         else:
             export.setFocus()
 
     def validate():
         save.setEnabled(bool(outcome.currentText() and explanation.toPlainText().strip() and author.text().strip()))
 
+    def show_comparison():
+        key = baseline.currentData()
+        draft = ""
+        if key:
+            _, text = research.compare(snapshot.options, key)
+            draft = "<h2>Черновик сравнения</h2>" + research.comparison_html(snapshot.options, key, text)
+        preview.setHtml(snapshot.page.replace("<body>", "<body>" + draft, 1))
+
     def record():
         nonlocal snapshot
-        research.register(window.path, digest, snapshot[1], outcome.currentText(),
-                          explanation.toPlainText(), author.text())
+        research.register(window.path, digest, snapshot.version, outcome.currentText(),
+                          explanation.toPlainText(), author.text(), baseline=baseline.currentData())
         snapshot = research.report(window.path, digest)
-        preview.setHtml(snapshot[0])
+        preview.setHtml(snapshot.page)
         hint.setText("Вывод записан. HTML содержит результаты всей книги и историю выводов.")
         editing(False)
 
     def download():
         name, _ = QFileDialog.getSaveFileName(dialog, "Отчёт по опыту",
-            f"Опыт-{digest[:12]}-v{snapshot[1]}.html", "HTML (*.html)",
+            f"Опыт-{digest[:12]}-v{snapshot.version}.html", "HTML (*.html)",
             options=QFileDialog.Option.DontConfirmOverwrite)
         if name:
             path = Path(name if name.lower().endswith(".html") else name + ".html")
@@ -539,6 +562,7 @@ def conclusion(window):
         editing(True)
 
     hint.setTextFormat(Qt.TextFormat.PlainText)
+    baseline.currentIndexChanged.connect(show_comparison)
     outcome.currentIndexChanged.connect(validate)
     explanation.textChanged.connect(validate)
     author.textChanged.connect(validate)
@@ -547,7 +571,7 @@ def conclusion(window):
     save.clicked.connect(lambda: window.guard(record))
     export.clicked.connect(lambda: window.guard(download))
     close.clicked.connect(dialog.reject)
-    editing(not snapshot[1])
+    editing(not snapshot.version)
     dialog.exec()
 
 
