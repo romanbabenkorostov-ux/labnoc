@@ -160,6 +160,10 @@ class Desktop(QWidget):
         self.pending.setObjectName("pending")
         scope.addWidget(self.result_scope, 1)
         scope.addWidget(self.pending)
+        from labnoc import research_dialog
+        self.research_button = QPushButton("Исследования и выпуски…")
+        self.research_button.clicked.connect(lambda: self.guard(lambda: research_dialog.show(self)))
+        scope.addWidget(self.research_button)
         layout.addLayout(scope)
         self.query = QLineEdit()
         self.query.setObjectName("filter")
@@ -312,6 +316,7 @@ class Desktop(QWidget):
         self.results_button.setVisible(section == odses_exchange.ORDERS)
         self.result_scope.setVisible(section == odses_exchange.RETURNS)
         self.pending.setVisible(section == odses_exchange.RETURNS)
+        self.research_button.setVisible(section == odses_exchange.RETURNS)
         self.reply_button.setVisible(section == QUESTIONS)
         self.section_hint = {
             PRIMARY: "Только первичные значения. Для просмотра адресов выберите строку и нажмите «Связи и источники…».",
