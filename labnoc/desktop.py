@@ -116,6 +116,11 @@ class Desktop(QWidget):
         self.team_button.hide()
         self.team_button.clicked.connect(lambda: self.guard(lambda: odses_team_dialog.show(self)))
         search_actions.addWidget(self.team_button)
+        from labnoc import odses_matrix_dialog
+        self.matrix_button = QPushButton("Матрица опыта…")
+        self.matrix_button.hide()
+        self.matrix_button.clicked.connect(lambda: self.guard(lambda: odses_matrix_dialog.show(self)))
+        search_actions.addWidget(self.matrix_button)
         self.reply_button = QPushButton("История и ответ автора…")
         self.reply_button.setObjectName("primary")
         self.reply_button.hide()
@@ -303,6 +308,7 @@ class Desktop(QWidget):
         self.publish_button.setVisible(section in ("Опыты", SECTIONS[0], equipment.PASSPORTS,
                                                    equipment.HISTORY, odses_exchange.ORDERS, odses_exchange.RETURNS))
         self.team_button.setVisible(section == odses_exchange.ORDERS)
+        self.matrix_button.setVisible(section == odses_exchange.ORDERS)
         self.results_button.setVisible(section == odses_exchange.ORDERS)
         self.result_scope.setVisible(section == odses_exchange.RETURNS)
         self.pending.setVisible(section == odses_exchange.RETURNS)

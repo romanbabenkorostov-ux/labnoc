@@ -45,15 +45,22 @@ def draft(path, row):
                 questions="\n".join(dict.fromkeys(questions)))
 
 
-def plan_rows(uid, plan):
-    if "assignment" in plan:
-        return plan["assignment"]["rows"]
-    rows = []
+def slots(plan):
     for index, variant in enumerate(plan["variants"].splitlines(), 1):
         for plot in range(1, plan["plots"] + 1):
             for parallel in range(1, plan["parallels"] + 1):
-                key = str(uuid5(UUID(uid), f"{index}/{plot}/{parallel}"))
-                rows.append([key, variant, plot, f"{index}-{plot}", parallel])
+                yield [variant, plot, f"{index}-{plot}", parallel]
+
+
+def plan_rows(uid, plan):
+    if "assignment" in plan:
+        return plan["assignment"]["rows"]
+    namespace = UUID(uid)
+    rows = []
+    for variant, plot, sample, parallel in plan["selection"] if "selection" in plan else slots(plan):
+        index = sample.split("-")[0]
+        key = str(uuid5(namespace, f"{index}/{plot}/{parallel}"))
+        rows.append([key, variant, plot, sample, parallel])
     return rows
 
 
@@ -63,6 +70,9 @@ def layout(uid, plan):
         PASSPORT: [["Задание", uid], ["Версия", "ODSES 4.1"], ["Поиск", plan["search_id"]]]
                   + [[label, plan[k] or None] for k, label in FIELDS.items()
                      if k not in ("environment", "variants")]
+                  + ([["Серия опыта", plan["matrix"]["series"]], ["Срок", plan["matrix"]["term"]],
+                      ["Версия шаблона SHA-256", pair.digest(plan["matrix"]["template"].encode())]]
+                     if "matrix" in plan else [])
                   + ([[label, plan["assignment"][key]] for label, key in
                       (("Общее задание", "root"), ("Роль", "role"), ("UUID участника", "person"))]
                      if "assignment" in plan else [])
@@ -101,7 +111,7 @@ def workbook(uid, plan):
         return stream.getvalue()
 
 
-def issue(database, search_id, fields, folder):
+def prepare(database, search_id, fields):
     plan = {key: fields.get(key, "").strip() for key in FIELDS}
     for key, label in FIELDS.items():
         if not plan[key] and key not in ("hypothesis", "questions", "control"):
@@ -123,7 +133,11 @@ def issue(database, search_id, fields, folder):
             plan["equipment"] = equipment.contents(db, fields["equipment_set"])
         if not plan["equipment"]:
             raise ValueError("Выбранный набор оборудования не найден.")
-    return issue_plan(database, plan, folder)
+    return plan
+
+
+def issue(database, search_id, fields, folder):
+    return issue_plan(database, prepare(database, search_id, fields), folder)
 
 
 def issue_plan(database, plan, folder):
@@ -137,6 +151,15 @@ def issue_plan(database, plan, folder):
             if "assignment" in plan:
                 search, = db.execute("SELECT search_id FROM odses_order WHERE id=?",
                                      (plan["assignment"]["root"],)).fetchone()
+            elif "matrix" in plan:
+                from .odses_matrix import check_new
+                db.execute("BEGIN IMMEDIATE")
+                check_new(db, plan, uid)
+                previous = db.execute("""SELECT search_id FROM odses_order
+                    WHERE id=? OR json_extract(plan,'$.matrix.series')=? LIMIT 1""",
+                    (plan["matrix"]["series"], plan["matrix"]["series"])).fetchone()
+                if previous:
+                    search = previous[0]
             db.execute("INSERT INTO odses_order VALUES (?,?,?,?,?)",
                        (uid, search, datetime.now(timezone.utc).isoformat(), pair.dumps(plan), content))
             with output.open("xb") as stream:
@@ -269,14 +292,15 @@ def row_values(rows):
 def orders(db):
     headers = ("Выдано UTC", "Проект", "Гипотеза", "Цель", "Условия", "Варианты", "Показатель",
                "Методика", "Делянок на вариант", "Параллелей", "Исполнитель", "Роль",
-               "Общее задание", "Приборов", "Задание")
+               "Общее задание", "Срок", "Серия опыта", "Приборов", "Задание")
     rows = []
     for uid, issued, raw in db.execute("SELECT id,issued,plan FROM odses_order ORDER BY issued DESC"):
         plan = json.loads(raw)
         part = plan.get("assignment", {})
         rows.append((issued, plan["project"], plan["hypothesis"], plan["goal"], plan["environment"],
                      plan["variants"], plan["indicator"], plan["method"], plan["plots"], plan["parallels"],
-                     plan["executor"], part.get("role"), part.get("root"), len(plan.get("equipment", [])), uid))
+                     plan["executor"], part.get("role"), part.get("root"), plan.get("matrix", {}).get("term"),
+                     plan.get("matrix", {}).get("series"), len(plan.get("equipment", [])), uid))
     return headers, rows
 
 
@@ -299,6 +323,11 @@ def order_card(database, uid):
         if plan[key]:
             body.append(f"<tr><th>{label}</th><td>{escape(str(plan[key]))}</td></tr>")
     body.append("</table>")
+    if "matrix" in plan:
+        from .odses_conclusion import table
+        body.append(f'<h2>Срок · {escape(plan["matrix"]["term"])}</h2>')
+        body.append(table(("Вариант", "Делянка", "Проба", "Параллель"),
+                          (row[1:] for row in plan_rows(uid, plan))))
     if "assignment" in plan:
         part = plan["assignment"]
         body.append(f'<p>Роль · {escape(part["role"])} · {escape(part["person"])}</p>')

@@ -154,6 +154,13 @@ def report(path, digest):
                      entry.get("reason"), loc["sheet"] + "!" + loc["cell"],
                      odses_review.STATUSES.get(entry.get("result:status"), "Не проверено")))
     parts.append(table(("Вариант", "Делянка", "Проба", "Параллель", "Значение", "Комментарий", "Источник", "Оценка строки"), rows))
+    if "matrix" in plan:
+        from .odses_matrix import phrase
+        parts.append(f"<h2>Срок по плану · {escape(plan['matrix']['term'])}</h2>")
+        for entry in receipt["observations"]:
+            if entry["result:kind"] == "numeric":
+                text = phrase(plan, entry["result:variant"], entry["value"])
+                parts.append(f"<p>{escape(entry['locations'][0]['cell'])} · {escape(text)}</p>")
     parts.append(f"<p>Задание · {escape(receipt['result:order']['id'])}<br>Книга · {escape(filename)}"
                  f"<br>Квитанция SHA-256 · {escape(digest)}</p>")
     page = """<!doctype html><html lang="ru"><meta charset="utf-8"><style>

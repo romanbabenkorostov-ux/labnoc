@@ -177,6 +177,43 @@ def wizard(window, title, action):
     return dialog
 
 
+def method_picker(window, fields):
+    with closing(pair.connect(window.path, True)) as db:
+        choices = db.execute("""SELECT m.title,t.label_ru,m.unit,m.standard_ref,'Пакет ODSES'
+            FROM odses_method m JOIN odses_ontology_term t
+            ON t.batch=m.batch AND t.id=m.result_term_id
+            UNION SELECT title,indicator,unit,document,'Черновик' FROM method_draft
+            ORDER BY 1,2""").fetchall()
+    if choices:
+        methods = QComboBox()
+        methods.setAccessibleName("Заполнить по методике")
+        methods.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        methods.addItem("Выбрать методику для заполнения трёх полей…")
+        for name, indicator, unit, doc, origin in choices:
+            methods.addItem(f"{origin} · {name} · {indicator} · {unit} · {doc or 'нет документа'}")
+
+        def apply_method(index):
+            if index:
+                for k, value in zip(("method", "indicator", "unit"), choices[index - 1][:3]):
+                    fields[k].setText(value or "")
+                methods.setCurrentIndex(0)
+
+        methods.activated.connect(apply_method)
+        return methods
+
+
+def equipment_picker(window):
+    sets = QComboBox()
+    sets.setAccessibleName("Оборудование опыта")
+    sets.addItem("Без набора оборудования", None)
+    with closing(pair.connect(window.path, True)) as db:
+        for uid, name, used, recorded in db.execute(
+                "SELECT id,title,used_on,recorded FROM equipment_set ORDER BY recorded DESC"):
+            sets.addItem(f"{used} · {name[:65]} · {recorded[:19]} · {uid}", uid)
+    sets.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    return sets
+
+
 def form(window, title, labels, initial, action):
     from PySide6.QtWidgets import QWizardPage, QListWidget
 
@@ -241,27 +278,8 @@ def form(window, title, labels, initial, action):
             layout.addRow("", add)
 
         if initial and "method" in keys:
-            with closing(pair.connect(window.path, True)) as db:
-                choices = db.execute("""SELECT m.title,t.label_ru,m.unit,m.standard_ref,'Пакет ODSES'
-                    FROM odses_method m JOIN odses_ontology_term t
-                    ON t.batch=m.batch AND t.id=m.result_term_id
-                    UNION SELECT title,indicator,unit,document,'Черновик' FROM method_draft
-                    ORDER BY 1,2""").fetchall()
-            if choices:
-                methods = QComboBox()
-                methods.setAccessibleName("Заполнить по методике")
-                methods.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-                methods.addItem("Выбрать методику для заполнения трёх полей…")
-                for name, indicator, unit, doc, origin in choices:
-                    methods.addItem(f"{origin} · {name} · {indicator} · {unit} · {doc or 'нет документа'}")
-
-                def apply_method(index):
-                    if index:
-                        for k, value in zip(("method", "indicator", "unit"), choices[index - 1][:3]):
-                            fields[k].setText(value or "")
-                        methods.setCurrentIndex(0)
-
-                methods.activated.connect(apply_method)
+            methods = method_picker(window, fields)
+            if methods:
                 layout.insertRow(2, "Метод, показатель и единица", methods)
 
         if not initial and i == 1:
@@ -282,14 +300,7 @@ def form(window, title, labels, initial, action):
                 layout.addRow(QLabel("В этой базе пока нет измерений ODSES. Можно подготовить новое задание."))
 
     if initial:
-        sets = QComboBox()
-        sets.setAccessibleName("Оборудование опыта")
-        sets.addItem("Без набора оборудования", None)
-        with closing(pair.connect(window.path, True)) as db:
-            for uid, name, used, recorded in db.execute(
-                    "SELECT id,title,used_on,recorded FROM equipment_set ORDER BY recorded DESC"):
-                sets.addItem(f"{used} · {name[:65]} · {recorded[:19]} · {uid}", uid)
-        sets.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        sets = equipment_picker(window)
         sets.setCurrentIndex(max(0, sets.findData(initial.get("equipment_set"))))
         layout.addRow("Оборудование опыта", sets)
         total = QLabel()
@@ -310,6 +321,10 @@ def form(window, title, labels, initial, action):
             widget.valueChanged.connect(recount)
         fields["variants"].textChanged.connect(recount)
         layout.addRow(total)
+        from PySide6.QtWidgets import QCheckBox
+        matrix = QCheckBox("Выбрать срок и пробы в матрице опыта")
+        matrix.setChecked(initial.get("use_matrix", False))
+        layout.addRow(matrix)
         recount()
     else:
         from PySide6.QtWidgets import QCheckBox
@@ -332,6 +347,7 @@ def form(window, title, labels, initial, action):
         return
     result = {key: value(key) for key in fields}
     if initial:
+        result["use_matrix"] = matrix.isChecked()
         result["equipment_set"] = sets.currentData()
     else:
         result["control"] = (None, 1, 0)[control.currentIndex()]
@@ -716,11 +732,19 @@ def issue(window):
         fields = form(window, "Задание ODSES 4.1", exchange.FIELDS, initial, "Выпустить XLSX")
         if not fields:
             return
-        folder = QFileDialog.getExistingDirectory(window, "Папка для задания")
-        if not folder:
-            return
         try:
-            path = exchange.issue(window.path, row[-1], fields, Path(folder))
+            plan = exchange.prepare(window.path, row[-1], fields)
+            if fields["use_matrix"]:
+                from .odses_matrix_dialog import show
+                if show(window, plan):
+                    return
+                initial = fields
+                continue
+            else:
+                folder = QFileDialog.getExistingDirectory(window, "Папка для задания")
+                if not folder:
+                    return
+                path = exchange.issue_plan(window.path, plan, Path(folder))
         except ValueError as exc:
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.warning(window, "Проверка задания", str(exc))
