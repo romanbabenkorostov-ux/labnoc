@@ -5,9 +5,9 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
-                               QTabWidget, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QTabWidget, QVBoxLayout, QWidget)
 
-from . import odses_team, research_release as release, workspace_pair as pair
+from . import odses_team, research_changes, research_release as release, workspace_pair as pair
 
 
 def receive(window, raw, guided):
@@ -55,6 +55,8 @@ def show(window):
     layout.addWidget(previous)
     export = QPushButton("Сохранить выбранный выпуск из архива…")
     layout.addWidget(export)
+    restore = QPushButton("Проверить возвраты и заполнить по выпуску…")
+    layout.addWidget(restore)
     tabs = QTabWidget()
     layout.addWidget(tabs)
     experiments = QListWidget()
@@ -94,14 +96,48 @@ def show(window):
     publish = QPushButton("Зафиксировать выпуск и сохранить HTML…")
     layout.addWidget(publish)
 
+    def review(title, text, action):
+        box = QDialog(dialog)
+        box.setWindowTitle(title)
+        box.resize(860, 620)
+        panel = QVBoxLayout(box)
+        preview = QPlainTextEdit()
+        preview.setReadOnly(True)
+        preview.setAccessibleName(title)
+        preview.setPlainText(text)
+        panel.addWidget(preview)
+        back = QPushButton("Вернуться")
+        back.clicked.connect(box.reject)
+        panel.addWidget(back)
+        confirm = QPushButton(action)
+        confirm.clicked.connect(box.accept)
+        panel.addWidget(confirm)
+        return box.exec() == QDialog.Accepted
+
+    def restore_fields():
+        with closing(pair.connect(window.path, True)) as db:
+            _, old = release.archive(db, previous.currentData())
+            issues = research_changes.pending(db, old)
+        text = (issues or "Исходные строки выпуска согласованы.") + (
+            "\n\nЗаменить поля и отметки в форме данными выпуска? Будут отмечены доступные "
+            "квитанции с последними выводами. После сверки выберите исправленные книги вручную.")
+        if not review("Рабочие возвраты", text, "Заполнить по выпуску"):
+            return
+        for label, field in fields.items():
+            field.setText(old["fields"].get(label, ""))
+        application.setChecked(release.APPLICATION[0] in old["fields"])
+        digests = {item["receipt"]["sources"][0]["sha256"] for item in old["items"]}
+        for i in range(experiments.count()):
+            item = experiments.item(i)
+            item.setCheckState(Qt.Checked if item.data(Qt.UserRole)[0] in digests else Qt.Unchecked)
+        tabs.setCurrentIndex(0)
+
     def save(archived):
+        reviewed = None
         with closing(pair.connect(window.path, True)) as db:
             if archived:
                 uid = previous.currentData()
-                raw, digest = db.execute("SELECT html,digest FROM research_release WHERE id=?", (uid,)).fetchone()
-                if pair.digest(raw) != digest:
-                    raise ValueError("Нарушена целостность архива.")
-                release.unpack(raw)
+                raw, _ = release.archive(db, uid)
             else:
                 selected = [experiments.item(i).data(Qt.UserRole) for i in range(experiments.count())
                             if experiments.item(i).checkState() == Qt.Checked]
@@ -109,11 +145,21 @@ def show(window):
                 values = {k: fields[k].text().strip() for k in labels}
                 if not selected or not all(values.values()):
                     raise ValueError("Выберите выводы и заполните поля паспорта и включённых разделов.")
+                if previous.currentData():
+                    db.execute("BEGIN")
+                    _, old = release.archive(db, previous.currentData())
+                    project = release.prepare(db, window.path, values, selected, previous.currentData())
+                    reviewed = release.revision_token(project)
+                    changes = research_changes.describe(old, project)
+        if reviewed and not review("Проверка новой редакции",
+                changes + "\n\nПроверьте синтез и ограничения. Текст автора сохраняется без автоматических правок.",
+                "Согласовать новую редакцию"):
+            return
         folder = QFileDialog.getExistingDirectory(dialog, "Папка для внутреннего выпуска")
         if not folder:
             return
         if not archived:
-            uid, raw = release.publish(window.path, values, selected, previous.currentData())
+            uid, raw = release.publish(window.path, values, selected, previous.currentData(), reviewed=reviewed)
             previous.addItem(values[release.FIELDS[0]] + " · " + uid, uid)
             previous.setCurrentIndex(previous.count()-1)
         path = Path(folder) / (uid + ".html")
@@ -123,6 +169,9 @@ def show(window):
         dialog.accept()
 
     export.setEnabled(False)
+    restore.setEnabled(False)
+    restore.clicked.connect(lambda: window.guard(restore_fields))
+    previous.currentIndexChanged.connect(lambda index: restore.setEnabled(index > 0))
     previous.currentIndexChanged.connect(lambda index: export.setEnabled(index > 0))
     export.clicked.connect(lambda: window.guard(lambda: save(True)))
     publish.clicked.connect(lambda: window.guard(lambda: save(False)))
