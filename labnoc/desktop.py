@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QProgressDial
                                QVBoxLayout, QWidget, QStackedWidget)
 
 from labnoc import equipment, equipment_dialog, odses_trace, journey, odses_review
-from labnoc import bundled_catalog, user_guide, odses_profiles, odses_exchange, odses_dialog
+from labnoc import bundled_catalog, user_guide, odses_profiles, odses_exchange, odses_dialog, odses_team_dialog
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
 from labnoc.pilot_records import PRIMARY, SUMMARIES, THRESHOLDS, QUESTIONS, SECTIONS, records, save_book
 
@@ -112,6 +112,10 @@ class Desktop(QWidget):
         self.issue_button.hide()
         self.issue_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.issue(self)))
         search_actions.addWidget(self.issue_button)
+        self.team_button = QPushButton("Участники и сверка…")
+        self.team_button.hide()
+        self.team_button.clicked.connect(lambda: self.guard(lambda: odses_team_dialog.show(self)))
+        search_actions.addWidget(self.team_button)
         self.reply_button = QPushButton("История и ответ автора…")
         self.reply_button.setObjectName("primary")
         self.reply_button.hide()
@@ -297,7 +301,8 @@ class Desktop(QWidget):
         section = self.section.currentText()
         self.table.setAccessibleName(section)
         self.publish_button.setVisible(section in ("Опыты", SECTIONS[0], equipment.PASSPORTS,
-                                                   equipment.HISTORY, odses_exchange.ORDERS))
+                                                   equipment.HISTORY, odses_exchange.ORDERS, odses_exchange.RETURNS))
+        self.team_button.setVisible(section == odses_exchange.ORDERS)
         self.results_button.setVisible(section == odses_exchange.ORDERS)
         self.result_scope.setVisible(section == odses_exchange.RETURNS)
         self.pending.setVisible(section == odses_exchange.RETURNS)
@@ -311,7 +316,7 @@ class Desktop(QWidget):
             equipment.PASSPORTS: "Выберите опыт. Можно посмотреть источники или указать приборы и организацию на дату опыта.",
             odses_profiles.SECTION: "Выберите вариант. Проверьте расчёт класса или сравните условия по выбранной ячейке.",
             odses_profiles.HISTORY: "Выберите совпадение или черновик. Затем нажмите «Задание по выбранной строке…».",
-            odses_exchange.ORDERS: "Выберите задание и нажмите «Результаты задания». «Экспорт HTML» сохранит план с книгой Excel.",
+            odses_exchange.ORDERS: "«Участники и сверка…» — выдача строк и согласование версий. «Экспорт HTML» — план с книгой.",
             odses_exchange.RETURNS: "Выберите строку. «Проверить строку…» открывает оценку измерения. «Вывод и отчёт…» относится ко всей книге.",
             "ODSES · Черновики методик": "Одна строка на источник. Сохраните выборку XLSX для согласования с автором.",
             "ODSES · Методики": "Найдите показатель и сверьте название, единицу и документ. Бланк доступен в «Описать методику».",
@@ -439,10 +444,13 @@ class Desktop(QWidget):
         if guided:
             self.require_db()
         from labnoc.measurement_book import check_file
-        name, _ = QFileDialog.getOpenFileName(self, "Книга опыта", "", "Excel (*.xlsx *.xlsm *.xls)")
+        name, _ = QFileDialog.getOpenFileName(self, "Книга опыта", "", "Excel и HTML ODSES (*.xlsx *.xlsm *.xls *.html)")
         while name:
+            if Path(name).suffix.lower() == ".html":
+                return odses_team_dialog.import_card(self, Path(name), guided)
             try:
-                preview = odses_exchange.check(self.path, Path(name)) if self.path else None
+                differences = []
+                preview = odses_exchange.check(self.path, Path(name), summary=differences) if self.path else None
             except (ValueError, OSError, BadZipFile) as exc:
                 if isinstance(exc, BadZipFile):
                     exc = ValueError("Не удалось прочитать книгу. Сохраните её в формате XLSX.")
@@ -459,6 +467,7 @@ class Desktop(QWidget):
                     return
                 status = f"Замечаний — {len(issues)}" if issues else "Книга готова к приёму"
                 summary = " · ".join(f"{kind} — {n}" for kind, n in counts.items())
+                summary = "\n".join([summary, *differences])
                 self.status.setText(f"{status} · Записи в базу не было")
                 message = QMessageBox(self)
                 message.setWindowTitle("Проверка возврата ODSES 4.1")
@@ -642,6 +651,9 @@ class Desktop(QWidget):
             return
         if self.section.currentText() == odses_exchange.ORDERS:
             odses_dialog.export_plan(self)
+            return
+        if self.section.currentText() == odses_exchange.RETURNS:
+            odses_team_dialog.export_return(self)
             return
         if self.section.currentText() in (equipment.PASSPORTS, equipment.HISTORY):
             folder = QFileDialog.getExistingDirectory(self, "Папка для HTML оборудования опыта")

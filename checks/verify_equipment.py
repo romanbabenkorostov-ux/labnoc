@@ -82,6 +82,9 @@ class Equipment(unittest.TestCase):
             orders = pilot_records.records(path, exchange.ORDERS)[1]
             self.assertEqual(orders[0][-2:], (2, out.stem))
             card = portable_html.read_package(exchange.order_card(path, out.stem))
+            from labnoc import odses_transfer
+            packet, _, _, _, _ = odses_transfer.unpack(exchange.order_card(path, out.stem))
+            self.assertEqual(len(packet["plan"]["equipment"]), 2)
             self.assertEqual(card["sources"][0]["sha256"], pair.digest(out.read_bytes()))
             for term in (a, b, "ЮФУ", "Партнёр", "2025-03-03", "2025-03-04"):
                 self.assertIn(term, card["lab:searchText"])
