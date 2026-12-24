@@ -82,7 +82,12 @@ class Research(unittest.TestCase):
             self.assertFalse(research.report(self.path, digest).options)
 
     def test_upgrade_and_rollback(self):
-        with patch.object(pair, "HEAD", "0020_odses_conclusion"):
+        def old_return(db, uid, name, data, facts, rows):
+            db.execute("INSERT INTO odses_receipt VALUES (?,?,?,?,?,?,?)",
+                       (pair.digest(data), uid, "2026-12-14", name, data, pair.dumps(facts), pair.dumps(rows)))
+            return pair.digest(data)
+
+        with patch.object(pair, "HEAD", "0020_odses_conclusion"), patch.object(exchange, "store_return", old_return):
             self.path = pair.discover(self.root / "previous")
             ref = odses_profiles.custom_profile("Доза", "Почва", None)
             self.search, _ = odses_profiles.search(self.path, ref, "Азот")

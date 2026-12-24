@@ -46,6 +46,8 @@ def draft(path, row):
 
 
 def plan_rows(uid, plan):
+    if "assignment" in plan:
+        return plan["assignment"]["rows"]
     rows = []
     for index, variant in enumerate(plan["variants"].splitlines(), 1):
         for plot in range(1, plan["plots"] + 1):
@@ -61,6 +63,9 @@ def layout(uid, plan):
         PASSPORT: [["Задание", uid], ["Версия", "ODSES 4.1"], ["Поиск", plan["search_id"]]]
                   + [[label, plan[k] or None] for k, label in FIELDS.items()
                      if k not in ("environment", "variants")]
+                  + ([[label, plan["assignment"][key]] for label, key in
+                      (("Общее задание", "root"), ("Роль", "role"), ("UUID участника", "person"))]
+                     if "assignment" in plan else [])
                   + ([["Оборудование", *equipment.HEADERS]] if plan.get("equipment") else [])
                   + [[f"Прибор {n}", *(v or None for v in row)]
                      for n, row in enumerate(plan.get("equipment", []), 1)],
@@ -118,14 +123,22 @@ def issue(database, search_id, fields, folder):
             plan["equipment"] = equipment.contents(db, fields["equipment_set"])
         if not plan["equipment"]:
             raise ValueError("Выбранный набор оборудования не найден.")
+    return issue_plan(database, plan, folder)
+
+
+def issue_plan(database, plan, folder):
     uid = pair.uuid7()
     content = workbook(uid, plan)
     output = folder / (uid + ".xlsx")
     created = False
     try:
         with closing(pair.connect(database)) as db, db:
+            search = plan["search_id"]
+            if "assignment" in plan:
+                search, = db.execute("SELECT search_id FROM odses_order WHERE id=?",
+                                     (plan["assignment"]["root"],)).fetchone()
             db.execute("INSERT INTO odses_order VALUES (?,?,?,?,?)",
-                       (uid, search_id, datetime.now(timezone.utc).isoformat(), pair.dumps(plan), content))
+                       (uid, search, datetime.now(timezone.utc).isoformat(), pair.dumps(plan), content))
             with output.open("xb") as stream:
                 created = True
                 stream.write(content)
@@ -187,7 +200,7 @@ def order_id(book):
     return book[PASSPORT]["B1"].value
 
 
-def check(database, source):
+def check(database, source, *, summary=None):
     if source.suffix.lower() != ".xlsx":
         return None
     content = source.read_bytes()
@@ -201,7 +214,10 @@ def check(database, source):
                 raise ValueError("Неизвестный идентификатор задания ODSES")
             plan = json.loads(record[0])
             issues = []
-            _, results = verify(book, uid, plan, issues=issues)
+            actual, results = verify(book, uid, plan, issues=issues)
+            if summary is not None and not issues:
+                from .odses_team import preview
+                summary.append(preview(db, uid, plan, actual, results))
             counts = Counter(KINDS[describe_result(json.loads(row["value"]))["result:kind"]] for row in results)
             return counts, issues, pair.digest(content)
 
@@ -221,22 +237,46 @@ def receive(database, source, *, expected_digest=None):
             if not record:
                 raise ValueError("Неизвестный идентификатор задания ODSES")
             actual, rows = verify(book, uid, json.loads(record[0]))
-            db.execute("""INSERT INTO odses_receipt VALUES (?,?,?,?,?,?,?)
-                          ON CONFLICT(digest) DO NOTHING""",
-                       (digest, uid, datetime.now(timezone.utc).isoformat(), source.name, content,
-                        pair.dumps(actual), pair.dumps(rows)))
-    return digest
+            return store_return(db, uid, source.name, content, actual, rows)
+
+
+def store_return(db, uid, filename, content, actual, rows, *, original=None):
+    """Адрес строки у пересохранённой книги может отличаться от первой копии."""
+    digest = pair.digest(content)
+    stamp = datetime.now(timezone.utc).isoformat()
+    equivalent = digest
+    for saved, facts, results in db.execute(
+            "SELECT digest,actual,results FROM odses_receipt WHERE order_id=? ORDER BY received,digest", (uid,)):
+        if saved == digest or (json.loads(facts) == actual and row_values(json.loads(results)) == row_values(rows)):
+            equivalent = saved
+            break
+    else:
+        db.execute("INSERT INTO odses_receipt VALUES (?,?,?,?,?,?,?)",
+                   (digest, uid, stamp, filename, content, pair.dumps(actual), pair.dumps(rows)))
+    raw = original if original is not None else content
+    delivery = pair.digest(raw)
+    keep = delivery != equivalent and not db.execute(
+        "SELECT 1 FROM odses_delivery WHERE digest=? AND original IS NOT NULL", (delivery,)).fetchone()
+    db.execute("INSERT INTO odses_delivery VALUES (?,?,?,?,?,?)",
+               (pair.uuid7(), stamp, filename, delivery, equivalent, raw if keep else None))
+    return equivalent
+
+
+def row_values(rows):
+    return {r["key"]: (json.loads(r["value"]), r["note"]) for r in rows}
 
 
 def orders(db):
     headers = ("Выдано UTC", "Проект", "Гипотеза", "Цель", "Условия", "Варианты", "Показатель",
-               "Методика", "Делянок на вариант", "Параллелей", "Приборов", "Задание")
+               "Методика", "Делянок на вариант", "Параллелей", "Исполнитель", "Роль",
+               "Общее задание", "Приборов", "Задание")
     rows = []
     for uid, issued, raw in db.execute("SELECT id,issued,plan FROM odses_order ORDER BY issued DESC"):
         plan = json.loads(raw)
+        part = plan.get("assignment", {})
         rows.append((issued, plan["project"], plan["hypothesis"], plan["goal"], plan["environment"],
                      plan["variants"], plan["indicator"], plan["method"], plan["plots"], plan["parallels"],
-                     len(plan.get("equipment", [])), uid))
+                     plan["executor"], part.get("role"), part.get("root"), len(plan.get("equipment", [])), uid))
     return headers, rows
 
 
@@ -246,7 +286,7 @@ def order_card(database, uid):
     from .portable_html import pack
 
     with closing(pair.connect(database, True)) as db:
-        record = db.execute("SELECT plan,workbook FROM odses_order WHERE id=?", (uid,)).fetchone()
+        record = db.execute("SELECT plan,workbook,issued FROM odses_order WHERE id=?", (uid,)).fetchone()
     if not record:
         raise ValueError("Задание не найдено")
     plan, content = json.loads(record[0]), record[1]
@@ -259,6 +299,9 @@ def order_card(database, uid):
         if plan[key]:
             body.append(f"<tr><th>{label}</th><td>{escape(str(plan[key]))}</td></tr>")
     body.append("</table>")
+    if "assignment" in plan:
+        part = plan["assignment"]
+        body.append(f'<p>Роль · {escape(part["role"])} · {escape(part["person"])}</p>')
     if plan.get("equipment"):
         body.append("<h2>Плановое оборудование</h2><table><tr><th>Прибор</th><th>Организация</th>"
                     "<th>С</th><th>По</th><th>UUID</th></tr>")
@@ -271,7 +314,9 @@ def order_card(database, uid):
                 f'spreadsheetml.sheet;base64,{b64encode(content).decode()}">Скачать задание XLSX</a></p>'
                 f'<p>SHA-256 · {digest}</p></body></html>')
     source = {"type": "SourceFile", "id": "urn:sha256:" + digest, "filename": name, "sha256": digest}
-    return pack("".join(body), uid + ".html", "План опыта · " + plan["project"], [source], [])
+    transfer = dict(version=1, order=uid, issued=record[2], plan=plan, kind="order",
+                    workbook=b64encode(content).decode("ascii"))
+    return pack("".join(body), uid + ".html", "План опыта · " + plan["project"], [source], [], transfer=transfer)
 
 
 def receipts(db):

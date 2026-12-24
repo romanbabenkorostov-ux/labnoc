@@ -19,7 +19,7 @@ from alembic import command
 from alembic.config import Config
 from .provenance import HERE, database
 
-HEAD = "0021_odses_comparison"
+HEAD = "0022_odses_team"
 FORMAT = "labnoc.pair/1"
 PREFIX = "_soilcontrol/"
 KML = b'<kml xmlns="http://www.opengis.net/kml/2.2"><Document/></kml>'
