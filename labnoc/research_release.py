@@ -179,30 +179,48 @@ def accept(path, raw):
         return store(db, data, raw)
 
 
-def publish(path, fields, selected, previous=None):
+def archive(db, uid):
+    row = db.execute("SELECT html,digest FROM research_release WHERE id=?", (uid,)).fetchone()
+    if not row or pair.digest(row[0]) != row[1]:
+        raise ValueError("Выпуск не найден или нарушена целостность архива.")
+    return row[0], unpack(row[0])
+
+
+def prepare(db, path, fields, selected, previous):
     data = dict(kind="research", version=PROFILE, id=pair.uuid7(), previous=previous,
                 recorded=datetime.now(timezone.utc).isoformat(), fields=fields, items=[])
+    if previous and not db.execute("SELECT 1 FROM research_release WHERE id=?", (previous,)).fetchone():
+        raise ValueError("Не найден предыдущий выпуск.")
+    for digest, version in selected:
+        row = db.execute("""SELECT version,outcome,explanation,author,recorded,baseline,statement
+            FROM odses_conclusion LEFT JOIN odses_comparison USING(receipt,version,recorded)
+            WHERE receipt=? ORDER BY version DESC LIMIT 1""", (digest,)).fetchone()
+        if not row or row[0] != version:
+            raise ValueError("Вывод изменился. Откройте список заново.")
+        plan, name = conclusion.source(db, digest)
+        uid, content = db.execute("SELECT order_id,workbook FROM odses_receipt WHERE digest=?", (digest,)).fetchone()
+        root = plan.get("assignment", {}).get("root", uid)
+        state = odses_team.state(db, root)
+        for key, *_ in exchange.plan_rows(uid, plan):
+            item = state[key]
+            if not any(r["receipt"] == digest for r in item["versions"].get(item["selected"], [])):
+                raise ValueError("Сверьте конкурирующие результаты и выберите согласованную книгу.")
+        data["items"].append(dict(plan=plan, filename=name, receipt=odses_receipt.export(path, digest),
+                                  conclusion=row, workbook=b64encode(content).decode()))
+    validate(data)
+    return data
+
+
+def revision_token(data):
+    return pair.digest(portable_html.json_bytes([data["previous"], data["fields"], data["items"]]))
+
+
+def publish(path, fields, selected, previous=None, *, reviewed=None):
     with closing(pair.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        if previous and not db.execute("SELECT 1 FROM research_release WHERE id=?", (previous,)).fetchone():
-            raise ValueError("Не найден предыдущий выпуск.")
-        for digest, version in selected:
-            row = db.execute("""SELECT version,outcome,explanation,author,recorded,baseline,statement
-                FROM odses_conclusion LEFT JOIN odses_comparison USING(receipt,version,recorded)
-                WHERE receipt=? ORDER BY version DESC LIMIT 1""", (digest,)).fetchone()
-            if not row or row[0] != version:
-                raise ValueError("Вывод изменился. Откройте список заново.")
-            plan, name = conclusion.source(db, digest)
-            uid, content = db.execute("SELECT order_id,workbook FROM odses_receipt WHERE digest=?", (digest,)).fetchone()
-            root = plan.get("assignment", {}).get("root", uid)
-            state = odses_team.state(db, root)
-            for key, *_ in exchange.plan_rows(uid, plan):
-                item = state[key]
-                if not any(r["receipt"] == digest for r in item["versions"].get(item["selected"], [])):
-                    raise ValueError("Сверьте конкурирующие результаты и выберите согласованную книгу.")
-            data["items"].append(dict(plan=plan, filename=name, receipt=odses_receipt.export(path, digest),
-                                      conclusion=row, workbook=b64encode(content).decode()))
-        validate(data)
+        data = prepare(db, path, fields, selected, previous)
+        if reviewed is not None and revision_token(data) != reviewed:
+            raise ValueError("После просмотра данные изменились. Проверьте проект ещё раз.")
         raw = render(data)
         store(db, data, raw)
     return data["id"], raw
