@@ -53,6 +53,7 @@ class Desktop(QWidget):
             from PySide6.QtCore import QProcess
             files.addAction("Полевые опыты…", lambda: QProcess.startDetached(str(field), []))
         for label, fn in (("Открыть базу…", self.choose), ("Загрузить каталог HTML…", self.load_catalog),
+                          ("Архив ЮФУ 2026…", self.sfedu_archive),
                           ("Объединить пару…", self.merge_pair), ("Версии", self.versions),
                           ("Рисунки", self.view_picture), ("Добавить рисунок…", self.picture),
                           ("Проверить KMZ", self.map_file)):
@@ -450,6 +451,11 @@ class Desktop(QWidget):
     def require_db(self):
         if not self.path:
             raise ValueError("Сначала откройте рабочую базу SQLite")
+
+    def sfedu_archive(self):
+        from labnoc.sfedu_dialog import ArchiveDialog
+        self.require_db()
+        ArchiveDialog(self).exec()
 
     def check_book(self, guided=False):
         if guided:

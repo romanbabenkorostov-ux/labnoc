@@ -1,0 +1,203 @@
+"""Внутренний архив ЮФУ. Измерения рабочей пары не изменяются."""
+from collections import defaultdict
+from contextlib import closing
+from datetime import datetime, timezone
+from io import BytesIO
+from math import isfinite
+from pathlib import Path
+import json
+import sqlite3
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+from openpyxl import load_workbook
+from openpyxl.utils.cell import coordinate_from_string
+
+from . import workspace_pair as pair
+from .chart_check2025 import CHART, points
+
+MAX_SIZE = 64 * 1024 * 1024
+
+
+def chart_values(raw, numbers):
+    result = {}
+    with ZipFile(BytesIO(raw)) as doc:
+        for chart in numbers:
+            root = ET.fromstring(doc.read(f"word/charts/chart{chart}.xml"))
+            for series in root.iter(CHART + "ser"):
+                year = series.findtext(CHART + "tx/*/*/" + CHART + "pt/" + CHART + "v")
+                for index, value in points(series, "val").items():
+                    key = chart, year, index + 1
+                    if key in result or not isfinite(float(value)):
+                        raise ValueError("Неоднозначная точка диаграммы")
+                    result[key] = float(value)
+    return result
+
+
+class Archive:
+    def __init__(self, raw):
+        if len(raw) > MAX_SIZE or not raw.startswith(b"SQLite format 3\0"):
+            raise ValueError("Выберите архив ЮФУ 2026 в формате SQLite до 64 МБ")
+        self.digest = pair.digest(raw)
+        self.sources = {}
+        self.cells = {}
+        self.samples = {}
+        self.npk = []
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.deserialize(raw)
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA query_only=ON")
+            tables = {r[1] for r in db.execute("PRAGMA table_list") if r[2] == "table"}
+            if not {"sources", "points", "npk_links", "questions", "model_values"} <= tables:
+                raise ValueError("Нужен архив со связями NPK и данными для модели от 24.12.2026")
+            if db.execute("PRAGMA integrity_check").fetchone() != ("ok",) or db.execute("PRAGMA foreign_key_check").fetchone():
+                raise ValueError("Нарушена целостность архива ЮФУ")
+            self.questions = list(db.execute("SELECT id,topic,question FROM questions ORDER BY id"))
+            self._read(db)
+        self.rows = defaultdict(list)
+        for source, sheet, addr in self.cells:
+            self.rows[source, sheet, coordinate_from_string(addr)[1]].append(addr)
+        self.field = dict(self.field_labels())
+
+    def _read(self, db):
+        charts = {}
+        for sid, name, digest, data in db.execute("SELECT id,name,sha256,original FROM sources ORDER BY id"):
+            if (not isinstance(data, bytes) or pair.digest(data) != digest or Path(name).name != name
+                    or any(ch in name for ch in ":/\\") or not isinstance(sid, int)):
+                raise ValueError(f"Повреждён исходный файл {name}")
+            with ZipFile(BytesIO(data)) as package:
+                if sum(i.file_size for i in package.infolist()) > MAX_SIZE:
+                    raise ValueError("Слишком большой вложенный документ")
+            self.sources[sid] = name, data
+            if name.endswith(".docx"):
+                numbers = [r[0] for r in db.execute("SELECT DISTINCT chart FROM points WHERE doc=?", (sid,))]
+                charts[sid] = chart_values(data, numbers)
+            elif name.endswith(".xlsx"):
+                self._book(sid, data)
+            else:
+                raise ValueError("Допустимы только документы DOCX и XLSX")
+        for sid, sheet, addr, variant, label, obj, rep, indicator in db.execute(
+                "SELECT source,sheet,addr,variant,year_label,object,rep,indicator FROM model_values"):
+            key = sid, sheet, addr
+            column, row = coordinate_from_string(addr)
+            header, fields = {"Модельный ПАУ": (4, "DFGH"), "пестициды модельный": (3, "CDEF")}[sheet]
+            actual = tuple(self.cells[sid, sheet, f"{c}{row}"][0] for c in fields)
+            year = {"1 год": 2025, "2 год": 2026}.get(label)
+            if (not year or key not in self.cells or actual != (variant, label, obj, rep)
+                    or self.cells[sid, sheet, f"{column}{header}"][0] != indicator):
+                raise ValueError(f"Строка модели не соответствует книге: {sheet} {addr}")
+            self.samples[key] = year, variant, obj, rep, indicator
+        for doc, chart, year, pos, figure, variant, indicator, unit, sid, sheet, addr in db.execute(
+                """SELECT doc,chart,year,position,figure,variant,indicator,unit,source,sheet,addr
+                   FROM points JOIN npk_links USING(doc,chart,year,position) ORDER BY doc,chart,year,position"""):
+            try:
+                word = charts[doc].pop((chart, year, pos))
+                excel = self.cells[sid, sheet, addr][0]
+            except KeyError as exc:
+                raise ValueError(f"Нет точки диаграммы {chart} или ячейки {sheet} {addr}") from exc
+            if not self.sources[sid][0].endswith("_Отчет_v2.xlsx"):
+                raise ValueError("Для сверки необходимы книги Отчет_v2")
+            if type(excel) not in (float, int) or not isfinite(excel):
+                raise ValueError(f"Нет числа для сверки {sheet} {addr}")
+            self.npk.append((doc, chart, figure, year, variant, indicator, unit, word, excel,
+                             excel - word, sid, sheet, addr))
+        # shortcut: размеры сверены для комплекта 24.12, пересмотреть при новом составе источников.
+        if (len(self.npk) != 392 or len({r[:2] for r in self.npk}) != 40 or any(charts.values())
+                or len({r[-3:] for r in self.npk}) != 392 or len(self.samples) != 2904
+                or len({r[0] for r in self.npk}) != 3 or len({r[10] for r in self.npk}) != 2
+                or db.execute("SELECT count(*) FROM npk_links").fetchone()[0] != 392):
+                raise ValueError("Неполный комплект ЮФУ. Ожидаются 392 адреса, 40 диаграмм и 2904 записи модели")
+
+    def _book(self, sid, data):
+        with closing(load_workbook(BytesIO(data), data_only=True, keep_links=False)) as values, \
+                closing(load_workbook(BytesIO(data), keep_links=False)) as formulas:
+            for sheet in formulas:
+                if sheet.max_row * sheet.max_column > 500000:
+                    raise ValueError("Слишком большой диапазон листа")
+                for row in sheet:
+                    for cell in row:
+                        if cell.value is not None:
+                            formula = cell.value if cell.data_type == "f" else None
+                            value = values[sheet.title][cell.coordinate].value
+                            self.cells[sid, sheet.title, cell.coordinate] = value, formula
+
+    def field_labels(self):
+        """На одном листе меняются заголовки. Год и общую пробу по номеру не выводим."""
+        for (sid, sheet, row), addresses in self.rows.items():
+            if sheet == "ПАУ_пестициды_полевой":
+                header, block = (3, "ПАУ") if row < 35 else (35, "Пестициды")
+                fields = "BCD"
+            elif sheet == "морфометрия_полевой":
+                header, block, fields = 2, "Морфометрия и урожайность", "BC"
+            else:
+                continue
+            if row <= header:
+                continue
+            labels = [self.cells[sid, sheet, f"{col}{row}"][0] for col in fields]
+            for addr in addresses:
+                col = coordinate_from_string(addr)[0]
+                if col not in fields:
+                    indicator = self.cells[sid, sheet, f"{col}{header}"][0]
+                    yield (sid, sheet, addr), (block, *labels, indicator)
+
+    def export(self, sid, folder):
+        name, data = self.sources[sid]
+        target = folder / name
+        with target.open("xb") as stream:
+            stream.write(data)
+        return target
+
+
+def receive(path, source):
+    with source.open("rb") as stream:
+        raw = stream.read(MAX_SIZE + 1)
+    archive = Archive(raw)
+    with closing(pair.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        stored = db.execute("SELECT content FROM sfedu_archive WHERE digest=?", (archive.digest,)).fetchone()
+        if not stored:
+            db.execute("INSERT INTO sfedu_archive VALUES (?,?,?)", (archive.digest, source.name, raw))
+        elif stored[0] != raw:
+            raise ValueError("Сохранённая копия повреждена")
+    return archive
+
+
+def read(path, digest):
+    with closing(pair.connect(path, True)) as db:
+        row = db.execute("SELECT content FROM sfedu_archive WHERE digest=?", (digest,)).fetchone()
+    if not row or pair.digest(row[0]) != digest:
+        raise ValueError("Проверьте целостность сохранённого архива")
+    return Archive(row[0])
+
+
+def history(db, digest):
+    result = defaultdict(list)
+    for subject, uid, previous, recorded, author, decision, reason in db.execute(
+            """SELECT subject,id,previous,recorded,author,decision,reason FROM sfedu_review
+               WHERE archive=? ORDER BY recorded DESC,id DESC""", (digest,)):
+        result[subject].append((uid, json.loads(previous), recorded, author, decision, reason))
+    return result
+
+
+def current(records):
+    # При объединении двух пар сохраняем обе независимые редакции до нового решения.
+    superseded = {uid for r in records for uid in r[1]}
+    return [r for r in records if r[0] not in superseded]
+
+
+def review(path, digest, subject, seen, author, decision, reason):
+    with closing(pair.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        record_review(db, digest, subject, seen, author, decision, reason)
+
+
+def record_review(db, digest, subject, seen, author, decision, reason):
+    if not all(v.strip() for v in (author, decision, reason)):
+        raise ValueError("Укажите автора, решение и основание")
+    records = history(db, digest)[subject]
+    if records != seen:
+        raise ValueError("Решения изменились. Откройте архив заново")
+    previous = pair.dumps([r[0] for r in current(records)])
+    db.execute("INSERT INTO sfedu_review VALUES (?,?,?,?,?,?,?,?)",
+               (pair.uuid7(), digest, subject, previous, datetime.now(timezone.utc).isoformat(),
+                author.strip(), decision.strip(), reason.strip()))
