@@ -28,6 +28,9 @@ def export_return(window):
 def import_card(window, path, guided):
     window.require_db()
     raw = path.read_bytes()
+    from . import portable_html, research_dialog
+    if portable_html.read_package(raw).get("lab:transfer", {}).get("kind") == "research":
+        return research_dialog.receive(window, raw, guided)
     data, filename, _, facts, rows = transfer.unpack(raw)
     plan = data["plan"]
     with closing(pair.connect(window.path, True)) as db:

@@ -34,6 +34,10 @@ def export(database, digest):
         facts, rows = exchange.verify(book, uid, plan)
     if facts != json.loads(actual) or rows != json.loads(results):
         raise ValueError("Данные квитанции расходятся с исходной книгой")
+    return document(uid, plan, digest, received, facts, rows, reviews)
+
+
+def document(uid, plan, digest, received, facts, rows, reviews):
     context = json.loads(Path(__file__).with_name("odses-context.jsonld").read_bytes())["@context"]
     context["result"] = "urn:labnoc:result:v1:"
     source = "urn:sha256:" + digest
