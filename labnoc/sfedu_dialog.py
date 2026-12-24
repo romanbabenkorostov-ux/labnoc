@@ -53,6 +53,8 @@ class ArchiveDialog(QDialog):
         self.versions.setAccessibleName("Редакция архива")
         bar.addWidget(self.versions, 1)
         self.button(bar, "Принять архив SQLite…", self.receive)
+        self.analysis = self.button(bar, "Гипотезы и выборки…", self.analyze)
+        self.analysis.setEnabled(False)
         self.save_source = self.button(bar, "Сохранить исходник…", self.export)
         self.save_source.setEnabled(False)
         self.info = QLabel("Выберите архив SFEDU-2026-12-24.sqlite. Рабочие измерения останутся без изменений.")
@@ -112,6 +114,10 @@ class ArchiveDialog(QDialog):
         layout.addWidget(button)
         return button
 
+    def analyze(self):
+        from .sfedu_analysis_dialog import AnalysisDialog
+        AnalysisDialog(self).exec()
+
     def receive(self):
         filename, _ = QFileDialog.getOpenFileName(self, "Архив ЮФУ", "", "Архив (*.sqlite)")
         if not filename:
@@ -134,6 +140,7 @@ class ArchiveDialog(QDialog):
             self.populate()
         except Exception:
             self.tabs.setEnabled(False)
+            self.analysis.setEnabled(False)
             self.save_source.setEnabled(False)
             self.agree.setEnabled(False)
             self.info.setText("Ошибка чтения. Выберите сохранённую редакцию или другой файл.")
@@ -143,6 +150,7 @@ class ArchiveDialog(QDialog):
 
     def populate(self):
         self.tabs.setEnabled(True)
+        self.analysis.setEnabled(True)
         self.save_source.setEnabled(True)
         self.agree.setEnabled(True)
         self.tree.clear()

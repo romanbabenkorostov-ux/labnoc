@@ -186,14 +186,18 @@ def current(records):
 
 
 def review(path, digest, subject, seen, author, decision, reason):
-    if not all(v.strip() for v in (author, decision, reason)):
-        raise ValueError("Укажите автора, решение и основание")
     with closing(pair.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        records = history(db, digest)[subject]
-        if records != seen:
-            raise ValueError("Решения изменились. Откройте архив заново")
-        previous = pair.dumps([r[0] for r in current(records)])
-        db.execute("INSERT INTO sfedu_review VALUES (?,?,?,?,?,?,?,?)",
-                   (pair.uuid7(), digest, subject, previous, datetime.now(timezone.utc).isoformat(),
-                    author.strip(), decision.strip(), reason.strip()))
+        record_review(db, digest, subject, seen, author, decision, reason)
+
+
+def record_review(db, digest, subject, seen, author, decision, reason):
+    if not all(v.strip() for v in (author, decision, reason)):
+        raise ValueError("Укажите автора, решение и основание")
+    records = history(db, digest)[subject]
+    if records != seen:
+        raise ValueError("Решения изменились. Откройте архив заново")
+    previous = pair.dumps([r[0] for r in current(records)])
+    db.execute("INSERT INTO sfedu_review VALUES (?,?,?,?,?,?,?,?)",
+               (pair.uuid7(), digest, subject, previous, datetime.now(timezone.utc).isoformat(),
+                author.strip(), decision.strip(), reason.strip()))
