@@ -43,6 +43,7 @@ def assign(path, root, keys, name, person, role, folder):
     if not rows or len(rows) != len(keys):
         raise ValueError("Отметьте строки общего задания.")
     variants = dict.fromkeys(r[1] for r in rows)
+    plan.pop("selection", None)
     plan.update(executor=name.strip(), variants="\n".join(variants),
                 control=plan["control"] if plan["control"] in variants else "",
                 assignment=dict(root=root, rows=rows, person=person, role=role.strip()))
@@ -53,7 +54,7 @@ def check_assignment(root, plan, child):
     part = child["assignment"]
     if "assignment" in plan or part["root"] != root or any(
             child.get(k) != plan.get(k) for k in set(plan) | set(child)
-            if k not in ("assignment", "variants", "executor", "control")):
+            if k not in ("assignment", "variants", "executor", "control", "selection")):
         raise ValueError("Условия подзадания расходятся с общим заданием.")
     expected = {r[0]: r for r in exchange.plan_rows(root, plan)}
     if any(expected.get(r[0]) != r for r in part["rows"]):

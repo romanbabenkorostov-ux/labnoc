@@ -41,7 +41,7 @@ def export(path, digest):
 def validate(uid, plan):
     UUID(uid)
     UUID(plan["search_id"])
-    allowed = {*exchange.FIELDS, "plots", "parallels", "search_id", "equipment", "assignment"}
+    allowed = {*exchange.FIELDS, "plots", "parallels", "search_id", "equipment", "assignment", "matrix", "selection"}
     if set(plan) - allowed or any(
             not isinstance(plan[k], str) or len(plan[k]) > 32767
             or (not plan[k].strip() and k not in ("control", "hypothesis", "questions"))
@@ -60,6 +60,9 @@ def validate(uid, plan):
             raise ValueError("Проверьте количество повторностей.")
     if len(plan["variants"].splitlines()) * plan["plots"] * plan["parallels"] > 1048575:
         raise ValueError("Проверьте размер задания.")
+    if "matrix" in plan or "selection" in plan:
+        from .odses_matrix import validate
+        validate(plan)
     if "assignment" in plan:
         part = plan["assignment"]
         team.participant(plan["executor"], part["person"])
@@ -123,6 +126,9 @@ def accept(path, source, expected_digest):
             if json.loads(known[0]) != plan:
                 raise ValueError("С этим идентификатором сохранён другой план.")
         else:
+            if "assignment" not in plan:
+                from .odses_matrix import check_new
+                check_new(db, plan, uid)
             if "assignment" in plan:
                 part = plan["assignment"]
                 team.identify(db, plan["executor"], part["person"])
