@@ -64,6 +64,7 @@ class AnalysisDialog(QDialog):
         self.saved.setAccessibleName("Выборка")
         bar.addWidget(self.saved, 1)
         self.freeze = parent.button(bar, "Зафиксировать выборку…", lambda: self.create(True))
+        self.groups = parent.button(bar, "Групповой анализ…", self.group_analysis)
         self.factors = parent.button(bar, "Факторы и достаточность…", self.analyze)
         self.download = parent.button(bar, "Экспорт XLSX…", self.export)
         self.description = label()
@@ -136,6 +137,7 @@ class AnalysisDialog(QDialog):
             self.description.setToolTip("")
             self.description.setText("Внутри группы достаточно одного совпадения. Между группами нужны все. "
                                      "Двойной щелчок открывает источник. Число ячеек не равно объёму выборки опытов.")
+        self.groups.setEnabled(bool(self.data.micro) and any(k[0] == 9 for k in self.visible))
         self.preview.clear()
         for key, row in self.visible.items():
             item(self.preview, row, key)
@@ -257,6 +259,10 @@ class AnalysisDialog(QDialog):
             seen = self.links.get((uid, key), ("", []))[1]
             model.connect(self.path, self.data.digest, uid, key, kind.currentText(), seen, author.text(), reason.text())
             self.reload(uid)
+
+    def group_analysis(self):
+        from .sfedu_groups_dialog import GroupsDialog
+        GroupsDialog(self).exec()
 
     def analyze(self):
         from .sfedu_factors_dialog import FactorsDialog

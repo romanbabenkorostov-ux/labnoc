@@ -42,6 +42,9 @@ class Archive:
         self.sources = {}
         self.cells = {}
         self.samples = {}
+        self.units = {}
+        self.remarks = {}
+        self.micro = {}
         self.npk = []
         with closing(sqlite3.connect(":memory:")) as db:
             db.deserialize(raw)
@@ -58,6 +61,7 @@ class Archive:
         for source, sheet, addr in self.cells:
             self.rows[source, sheet, coordinate_from_string(addr)[1]].append(addr)
         self.field = dict(self.field_labels())
+        self.field.update(self.micro)
 
     def _read(self, db):
         charts = {}
@@ -73,9 +77,49 @@ class Archive:
                 numbers = [r[0] for r in db.execute("SELECT DISTINCT chart FROM points WHERE doc=?", (sid,))]
                 charts[sid] = chart_values(data, numbers)
             elif name.endswith(".xlsx"):
-                self._book(sid, data)
+                self.cells.update(self.book_cells(sid, data))
             else:
                 raise ValueError("Допустимы только документы DOCX и XLSX")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='measurement_units'").fetchone():
+            from .sfedu_dec25 import REPORTS, measurements, summary_only
+            reports = all(s in self.sources and pair.digest(self.sources[s][1]) == h
+                          for s, h in REPORTS.items())
+            actual = set(db.execute("""SELECT source,sheet,addr,variant,year_label,object,rep,
+                indicator,unit,note_table,value,formula FROM model_values
+                JOIN measurement_units USING(source,sheet,addr)
+                JOIN workbook_cells USING(source,sheet,addr)"""))
+            for entry in measurements(self.cells, self.sources):
+                if entry not in actual:
+                    raise ValueError(f"Данные 25.12 не соответствуют ячейке {entry[1]} {entry[2]}")
+                actual.remove(entry)
+                key = entry[:3]
+                variant, label, obj, rep, indicator, unit = entry[3:9]
+                self.units[key] = unit
+                table = entry[9]
+                if label is None and table == 11:
+                    self.remarks[key] = "повтор показателя у двух органов"
+                elif summary_only(key[1], table):
+                    self.remarks[key] = "только n1, уточнить уровень"
+                elif "КОК" in indicator:
+                    self.remarks[key] = "КОК в книге, КОЕ в записке"
+                if reports and table == 11 and indicator.startswith("Высота"):
+                    self.units[key] = "мм (записка) / см (отчёт)"
+                    self.remarks[key] = (self.remarks.get(key, "") + " · уточнить единицу").strip(" ·")
+                if reports and label is None and table == 7 and variant == "К" and obj.lower() == "ризосфера":
+                    self.remarks[key] = "в табл. раздела 3.2 — н/о, проверить контроль"
+                if label is None:
+                    self.micro[key] = "Микрополевой", variant, obj, rep, indicator
+                else:
+                    year = {"1 год": 2025, "2 год": 2026}[label]
+                    self.samples[key] = year, variant, obj, rep, indicator
+            if (actual or len(self.samples) != 6614 or len(self.micro) != 1245
+                    or db.execute("SELECT COUNT(*) FROM model_values").fetchone()[0] != 7859):
+                raise ValueError("Неполная редакция ЮФУ от 25.12")
+        else:
+            self._legacy_samples(db)
+        self._npk(db, charts)
+
+    def _legacy_samples(self, db):
         for sid, sheet, addr, variant, label, obj, rep, indicator in db.execute(
                 "SELECT source,sheet,addr,variant,year_label,object,rep,indicator FROM model_values"):
             key = sid, sheet, addr
@@ -87,6 +131,10 @@ class Archive:
                     or self.cells[sid, sheet, f"{column}{header}"][0] != indicator):
                 raise ValueError(f"Строка модели не соответствует книге: {sheet} {addr}")
             self.samples[key] = year, variant, obj, rep, indicator
+        if len(self.samples) != 2904:
+            raise ValueError("Ожидаются 2904 записи модели в редакции 24.12")
+
+    def _npk(self, db, charts):
         for doc, chart, year, pos, figure, variant, indicator, unit, sid, sheet, addr in db.execute(
                 """SELECT doc,chart,year,position,figure,variant,indicator,unit,source,sheet,addr
                    FROM points JOIN npk_links USING(doc,chart,year,position) ORDER BY doc,chart,year,position"""):
@@ -103,12 +151,13 @@ class Archive:
                              excel - word, sid, sheet, addr))
         # shortcut: размеры сверены для комплекта 24.12, пересмотреть при новом составе источников.
         if (len(self.npk) != 392 or len({r[:2] for r in self.npk}) != 40 or any(charts.values())
-                or len({r[-3:] for r in self.npk}) != 392 or len(self.samples) != 2904
+                or len({r[-3:] for r in self.npk}) != 392
                 or len({r[0] for r in self.npk}) != 3 or len({r[10] for r in self.npk}) != 2
                 or db.execute("SELECT count(*) FROM npk_links").fetchone()[0] != 392):
-                raise ValueError("Неполный комплект ЮФУ. Ожидаются 392 адреса, 40 диаграмм и 2904 записи модели")
+            raise ValueError("Неполный комплект ЮФУ. Ожидаются 392 адреса и 40 диаграмм")
 
-    def _book(self, sid, data):
+    @staticmethod
+    def book_cells(sid, data):
         with closing(load_workbook(BytesIO(data), data_only=True, keep_links=False)) as values, \
                 closing(load_workbook(BytesIO(data), keep_links=False)) as formulas:
             for sheet in formulas:
@@ -119,7 +168,7 @@ class Archive:
                         if cell.value is not None:
                             formula = cell.value if cell.data_type == "f" else None
                             value = values[sheet.title][cell.coordinate].value
-                            self.cells[sid, sheet.title, cell.coordinate] = value, formula
+                            yield (sid, sheet.title, cell.coordinate), (value, formula)
 
     def field_labels(self):
         """На одном листе меняются заголовки. Год и общую пробу по номеру не выводим."""

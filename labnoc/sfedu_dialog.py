@@ -57,7 +57,7 @@ class ArchiveDialog(QDialog):
         self.analysis.setEnabled(False)
         self.save_source = self.button(bar, "Сохранить исходник…", self.export)
         self.save_source.setEnabled(False)
-        self.info = QLabel("Выберите архив SFEDU-2026-12-24.sqlite. Рабочие измерения останутся без изменений.")
+        self.info = QLabel("Выберите архив SFEDU в формате SQLite. Рабочие измерения останутся без изменений.")
         layout.addWidget(self.info)
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
@@ -176,7 +176,8 @@ class ArchiveDialog(QDialog):
                 self.groups[prefix].append(key)
         errors = sum(r[9] != 0 for r in self.data.npk)
         self.info.setText(f"NPK · 40 диаграмм · {len(self.data.npk)} точек · расхождений {errors}   |   "
-                          f"Ячеек модели: {len(self.data.samples)}. Значения формул сохранены Excel.")
+                          f"Модельных ячеек {len(self.data.samples)}, полевых {len(self.data.field)}. "
+                          "Значения формул сохранены Excel.")
         self.tabs.setCurrentIndex(0)
         self.search.clear()
         self.refresh()
@@ -189,8 +190,8 @@ class ArchiveDialog(QDialog):
             terms = list(db.execute("SELECT label_ru,unit,id,label_status FROM odses_ontology_term ORDER BY id"))
         self.terms.clear()
         glossary = json.loads(Path(__file__).with_name("sfedu-terms.json").read_text("utf8"))
-        entries = [(t, source, value) for t, value, source in glossary]
-        entries += [(topic, uid, text) for uid, topic, text in self.data.questions]
+        entries = [(topic, uid, text) for uid, topic, text in self.data.questions]
+        entries += [(t, source, value) for t, value, source in glossary]
         entries += [(label, uid, f"ODSES · {status} · {unit or 'без единицы'}") for label, unit, uid, status in terms]
         for label, source, text in entries:
             subject = pair.dumps(["Термин", label, source, text])
@@ -277,6 +278,9 @@ class ArchiveDialog(QDialog):
                 n = coordinate_from_string(addr)[1]
                 fields = self.data.rows[sid, sheet, n]
                 context = "  ".join(f"{c}={self.data.cells[sid, sheet, c][0]}" for c in fields[:9])
+                unit = self.data.units.get((sid, sheet, addr))
+                if unit:
+                    text += f" · {unit} (единица по пояснительной записке)"
                 text += f"\n{sheet} · строка {n} · {context}"
         self.details.setText(text[:650])
 
