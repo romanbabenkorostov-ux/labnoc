@@ -11,6 +11,117 @@ from labnoc import sfedu_archive as archive, workspace_pair as pair
 
 
 class ArchiveChecks(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("SFEDU_DEC25"), "Нужна внутренняя редакция 25.12")
+    def test_dec25(self):
+        from labnoc import sfedu_analysis as model
+        data = archive.receive(self.path, Path(os.environ["SFEDU_DEC25"]))
+        rows = model.rows(data, {})
+        self.assertEqual((len(data.samples), len(data.field), len(data.npk)), (6614, 1245, 392))
+        self.assertEqual(sum(r[1] == 0 for k, r in rows.items() if k[0] == 9), 162)
+        self.assertEqual(sum(bool(r[12]) for k, r in rows.items() if k[0] == 9), 315)
+        self.assertEqual(rows[9, "Мод с почвой НчГРЭС", "S12"][2:5], ("нг/г", 2026, "Ф"))
+        y = rows[9, "микрополевой НчГРЭС", "CF9"]
+        self.assertEqual(y[:4], ("Урожайность", 1.03, "т/га", ""))
+        self.assertIn("повтор показателя", y[7])
+        if 12 in data.sources:
+            self.assertIn("см (отчёт)", rows[9, "микрополевой НчГРЭС", "CB9"][2])
+            self.assertIn("н/о", rows[9, "микрополевой Батайский полигон", "J5"][7])
+        self.assertFalse(any(r[8] for r in rows.values()))
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.deserialize(Path(os.environ["SFEDU_DEC25"]).read_bytes())
+            db.execute("UPDATE measurement_units SET unit='г' WHERE addr='CF9'")
+            db.commit()
+            with self.assertRaisesRegex(ValueError, "CF9"):
+                archive.Archive(db.serialize())
+
+    @unittest.skipUnless(os.getenv("SFEDU_DEC25"), "Нужна редакция ЮФУ 25.12")
+    def test_guide_archive_navigation(self):
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QPushButton
+        from labnoc import user_guide
+        from labnoc.desktop import Desktop
+        from labnoc.sfedu_dialog import ArchiveDialog, ARCHIVE_NAME
+
+        app = QApplication.instance() or QApplication([])
+        window = Desktop()
+        self.addCleanup(window.close)
+        window.settings = QSettings(str(self.root / "nav.ini"), QSettings.IniFormat)
+        window.open_database(self.path)
+        local = self.root / "SFEDU" / ARCHIVE_NAME
+        local.parent.mkdir()
+        local.write_bytes(Path(os.environ["SFEDU_DEC25"]).read_bytes())
+        demo = self.root / "demo.sqlite"
+        with closing(sqlite3.connect(demo)) as db:
+            db.execute("CREATE TABLE example(id INTEGER)")
+
+        visited = []
+
+        def inspect(dialog):
+            dialog.show()
+            app.processEvents()
+            visited.append(dialog)
+            if isinstance(dialog, ArchiveDialog):
+                dialog.back.click()
+            else:
+                next(b for b in dialog.findChildren(QPushButton) if b.text() == "Открыть архив ЮФУ…").click()
+            return QDialog.Rejected
+
+        with patch("labnoc.desktop.app_folder", return_value=self.root), \
+                patch.object(QDialog, "exec", inspect), patch.object(QMessageBox, "warning") as warn:
+            user_guide.show(window)
+            warn.assert_not_called()
+        guide, dialog = visited
+        self.assertIs(dialog.parent(), guide)
+        self.assertFalse(dialog.isVisible())
+        self.assertTrue(guide.isVisible())
+        dialog.show()
+        self.assertTrue(dialog.quick.isVisible())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.No) as ask:
+            dialog.receive(demo)
+            self.assertIn("demo.sqlite", dialog.info.text())
+            dialog.receive(self.path)
+            self.assertIn("текущая рабочая база", dialog.info.text())
+            ask.assert_not_called()
+            dialog.quick.click()
+            ask.assert_called_once()
+            self.assertEqual(dialog.versions.count(), 0)
+            with closing(pair.connect(self.path, True)) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM sfedu_archive").fetchone()[0], 0)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            dialog.quick.click()
+        self.assertTrue(dialog.quick.isHidden())
+        self.assertEqual(len(dialog.data.micro), 1245)
+        self.assertTrue(dialog.example.isVisible())
+        from labnoc.sfedu_groups import calculate
+        with patch.object(QDialog, "exec", return_value=QDialog.Rejected) as opened, \
+                patch.object(QMessageBox, "warning") as warn:
+            dialog.example.click()
+            opened.assert_called_once()
+            warn.assert_not_called()
+        from labnoc.sfedu_analysis_dialog import AnalysisDialog
+        example = dialog.findChild(AnalysisDialog)
+        self.assertEqual(example.tabs.currentIndex(), 1)
+        self.assertEqual(len(example.visible), 54)
+        tables = {name: rows for name, _, rows in calculate(example.visible)}
+        self.assertEqual(len(tables["Все варианты"]), 5)
+        rows = {r[3].split(",")[0]: r for r in tables["Все варианты"] if r[2] == "ризосфера"}
+        self.assertIsNone(rows["ДДТ"][5])
+        self.assertAlmostEqual(rows["ДДТ"][12], -52.4, places=1)
+        self.assertAlmostEqual(rows["Субстрат-индуцированное дыхание"][13], 43.7, places=1)
+        crop, = (r for r in tables["Все варианты"] if r[3] == "Урожайность")
+        self.assertAlmostEqual(crop[11], 0.31)
+        self.assertAlmostEqual(crop[13], 92.3, places=1)
+        previous = dialog.data
+        dialog.receive(demo)
+        self.assertIs(dialog.data, previous)
+        self.assertTrue(dialog.analysis.isEnabled())
+        self.assertTrue(dialog.tabs.isEnabled())
+        self.assertIn("Предыдущая редакция", dialog.info.text())
+        dialog.back.click()
+        self.assertFalse(dialog.isVisible())
+        next(b for b in guide.findChildren(QPushButton) if b.text() == "← Назад").click()
+        self.assertFalse(guide.isVisible())
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

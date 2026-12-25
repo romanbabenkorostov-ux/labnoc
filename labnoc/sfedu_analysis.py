@@ -33,10 +33,10 @@ def rows(data, history):
     """Одна строка — одна ячейка. Год для полевых блоков не выводим из имени файла."""
     labels = {}
     for key, (year, variant, obj, rep, indicator) in data.samples.items():
-        labels[key] = (indicator, "Уточнить", year, variant, obj, rep, "Модель")
+        labels[key] = (indicator, data.units.get(key, "Уточнить"), year, variant, obj, rep, "Модель")
     for key, (block, variant, *other) in data.field.items():
         obj, rep, indicator = other if len(other) == 3 else ("", *other)
-        labels[key] = (indicator, "Уточнить", "", variant, obj, rep, block)
+        labels[key] = (indicator, data.units.get(key, "Уточнить"), "", variant, obj, rep, block)
     for _, _, _, year, variant, indicator, unit, _, _, delta, sid, sheet, addr in data.npk:
         labels[sid, sheet, addr] = (indicator, unit, int(year), variant, "", "",
                                     "Сводка NPK" if not delta else "Расхождение NPK")
@@ -54,6 +54,8 @@ def rows(data, history):
                 link = active[0][4]
         if formula:
             kind += " · формула"
+        if key in data.remarks:
+            kind += " · " + data.remarks[key]
         result[key] = (indicator, value, unit, year, variant, obj, rep, kind, link,
                        sheet, addr, data.sources[sid][0], formula or "", decision)
     return result
@@ -74,7 +76,7 @@ def summary(records):
             f"{sum(type(r[1]) not in (int, float) for r in values)} · формул {sum(bool(r[12]) for r in values)}")
 
 
-def save(path, data, title, author, criteria, records=None):
+def save(path, data, title, author, criteria, records=None, *, grouped=False, finding=None):
     if not all(s.strip() for s in (title, author, criteria)):
         raise ValueError("Укажите название, автора и условия проверки или состав выборки")
     uid = pair.uuid7()
@@ -93,7 +95,30 @@ def save(path, data, title, author, criteria, records=None):
         db.execute("INSERT INTO sfedu_analysis VALUES (?,?,?,?,?,?,?)",
                    (uid, data.digest, title.strip(), author.strip(), datetime.now(timezone.utc).isoformat(),
                     criteria.strip(), selection))
+        if grouped:
+            from .sfedu_groups import VERSION, calculate
+            if not records:
+                raise ValueError("Для расчёта нужна выборка")
+            db.execute("INSERT INTO sfedu_groups VALUES (?,?,?)",
+                       (uid, VERSION, pair.dumps(calculate(records))))
+        if finding is not None:
+            question, reason = finding
+            if not grouped or not question.strip():
+                raise ValueError("Для вывода нужны групповой расчёт и гипотеза")
+            hypothesis = pair.uuid7()
+            db.execute("INSERT INTO sfedu_analysis VALUES (?,?,?,?,?,?,NULL)",
+                       (hypothesis, data.digest, question, author.strip(),
+                        datetime.now(timezone.utc).isoformat(), criteria.strip()))
+            archive.record_review(db, data.digest, pair.dumps(["Граф", hypothesis, uid]),
+                                  [], author, "Поддерживает", reason)
     return uid
+
+
+def group_report(path, uid):
+    with closing(pair.connect(path, True)) as db:
+        row = db.execute("SELECT method, results FROM sfedu_groups WHERE sample=?", (uid,)).fetchone()
+    if row:
+        return row[0], json.loads(row[1])
 
 
 def snapshot(node):
@@ -143,7 +168,7 @@ def connect(path, digest, source, target, relation, seen, author, reason):
         archive.record_review(db, digest, pair.dumps(["Граф", source, target]), seen, author, relation, reason)
 
 
-def export(path, digest, node, extra=()):
+def export(path, digest, node, extra=(), *, guided=False):
     book = Workbook()
     sheet = book.active
     sheet.title = "Выборка"
@@ -162,10 +187,11 @@ def export(path, digest, node, extra=()):
             page.append(row)
         page.auto_filter.ref = page.dimensions
     for page in book:
-        page.freeze_panes = "B2"
+        if not guided:
+            page.freeze_panes = "B2"
         for column in range(1, page.max_column + 1):
             width = 24
-            if page.title in ("Паспорт", "Достаточность", "Модель"):
+            if page.title in ("Паспорт", "Достаточность", "Модель", "Итоги", "Методика"):
                 width = 44 if column == 1 else 85
             elif page.title == "Выборка" and column in (10, 12):
                 width = 45
@@ -177,10 +203,13 @@ def export(path, digest, node, extra=()):
                 if page.title == "Паспорт" and cell.column == 1 or page.title != "Паспорт" and cell.row == 1:
                     cell.font = Font(bold=True, color="FFFFFF")
                     cell.fill = PatternFill("solid", fgColor="14594F")
-                if page.title in ("Паспорт", "Достаточность", "Модель") or cell.row == 1:
+                if page.title in ("Паспорт", "Достаточность", "Модель", "Итоги", "Методика") or cell.row == 1:
                     cell.alignment = Alignment(wrap_text=True, vertical="center")
                 if page.title == "Сочетания" and isinstance(cell.value, float):
                     cell.number_format = "0.0000"
+    if guided:
+        from .sfedu_workbook_guide import annotate
+        annotate(book)
     stream = BytesIO()
     book.save(stream)
     with path.open("xb") as file:

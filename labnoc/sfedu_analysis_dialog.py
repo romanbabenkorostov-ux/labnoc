@@ -2,14 +2,14 @@
 from contextlib import closing
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox,
     QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QTabWidget,
     QTreeWidget, QVBoxLayout, QWidget)
 
 from . import sfedu_analysis as model, sfedu_archive, workspace_pair as pair
-from .sfedu_dialog import grid, item, selected
+from .sfedu_dialog import navigation, grid, item, selected
 
 
 def label(text=""):
@@ -36,6 +36,7 @@ class AnalysisDialog(QDialog):
         self.setWindowTitle("Научные гипотезы и выборки · " + self.data.digest[:12])
         self.resize(1150, 720)
         layout = QVBoxLayout(self)
+        navigation(self, layout, "Гипотезы и выборки")
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
         graph, builder = QWidget(), QWidget()
@@ -64,6 +65,7 @@ class AnalysisDialog(QDialog):
         self.saved.setAccessibleName("Выборка")
         bar.addWidget(self.saved, 1)
         self.freeze = parent.button(bar, "Зафиксировать выборку…", lambda: self.create(True))
+        self.groups = parent.button(bar, "Групповой анализ…", self.group_analysis)
         self.factors = parent.button(bar, "Факторы и достаточность…", self.analyze)
         self.download = parent.button(bar, "Экспорт XLSX…", self.export)
         self.description = label()
@@ -91,6 +93,29 @@ class AnalysisDialog(QDialog):
         self.saved.currentIndexChanged.connect(self.show_rows)
         self.preview.itemDoubleClicked.connect(lambda *_: self.locate())
         self.reload()
+
+    def select_example(self):
+        """Используем те же фильтры, что и при ручном отборе."""
+        self.tabs.setCurrentIndex(1)
+        with QSignalBlocker(self.filters):
+            for i in range(self.filters.topLevelItemCount()):
+                group = self.filters.topLevelItem(i)
+                column = group.data(0, Qt.UserRole)
+                if column not in (0, 9):
+                    continue
+                group.setExpanded(True)
+                for j in range(group.childCount()):
+                    child = group.child(j)
+                    value = child.data(0, Qt.UserRole)
+                    if column == 9:
+                        match = value == "микрополевой Батайский полигон"
+                    else:
+                        match = value in ("ДДТ", "Урожайность") or value.startswith("Субстрат-индуцированное дыхание")
+                    if match:
+                        child.setCheckState(0, Qt.Checked)
+        self.show_rows()
+        self.description.setText("Пример Ф2 · Горчица, 2026. Откройте «Групповой анализ…» и выберите "
+                                 "«Все варианты · 5». Для ДДТ выберите строку «ризосфера».")
 
     def reload(self, focus=None):
         with closing(pair.connect(self.path, True)) as db:
@@ -136,6 +161,7 @@ class AnalysisDialog(QDialog):
             self.description.setToolTip("")
             self.description.setText("Внутри группы достаточно одного совпадения. Между группами нужны все. "
                                      "Двойной щелчок открывает источник. Число ячеек не равно объёму выборки опытов.")
+        self.groups.setEnabled(bool(self.data.micro) and any(k[0] == 9 for k in self.visible))
         self.preview.clear()
         for key, row in self.visible.items():
             item(self.preview, row, key)
@@ -257,6 +283,10 @@ class AnalysisDialog(QDialog):
             seen = self.links.get((uid, key), ("", []))[1]
             model.connect(self.path, self.data.digest, uid, key, kind.currentText(), seen, author.text(), reason.text())
             self.reload(uid)
+
+    def group_analysis(self):
+        from .sfedu_groups_dialog import GroupsDialog
+        GroupsDialog(self).exec()
 
     def analyze(self):
         from .sfedu_factors_dialog import FactorsDialog
