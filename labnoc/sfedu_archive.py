@@ -81,7 +81,7 @@ class Archive:
             else:
                 raise ValueError("Допустимы только документы DOCX и XLSX")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='measurement_units'").fetchone():
-            from .sfedu_dec25 import REPORTS, measurements
+            from .sfedu_dec25 import REPORTS, measurements, summary_only
             reports = all(s in self.sources and pair.digest(self.sources[s][1]) == h
                           for s, h in REPORTS.items())
             actual = set(db.execute("""SELECT source,sheet,addr,variant,year_label,object,rep,
@@ -98,7 +98,7 @@ class Archive:
                 table = entry[9]
                 if label is None and table == 11:
                     self.remarks[key] = "повтор показателя у двух органов"
-                elif table in (6, 8, 12) or (table == 11 and key[1].startswith("Мод с почвой Бат")):
+                elif summary_only(key[1], table):
                     self.remarks[key] = "только n1, уточнить уровень"
                 elif "КОК" in indicator:
                     self.remarks[key] = "КОК в книге, КОЕ в записке"

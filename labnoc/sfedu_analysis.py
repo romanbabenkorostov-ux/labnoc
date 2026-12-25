@@ -76,7 +76,7 @@ def summary(records):
             f"{sum(type(r[1]) not in (int, float) for r in values)} · формул {sum(bool(r[12]) for r in values)}")
 
 
-def save(path, data, title, author, criteria, records=None):
+def save(path, data, title, author, criteria, records=None, *, grouped=False):
     if not all(s.strip() for s in (title, author, criteria)):
         raise ValueError("Укажите название, автора и условия проверки или состав выборки")
     uid = pair.uuid7()
@@ -95,7 +95,20 @@ def save(path, data, title, author, criteria, records=None):
         db.execute("INSERT INTO sfedu_analysis VALUES (?,?,?,?,?,?,?)",
                    (uid, data.digest, title.strip(), author.strip(), datetime.now(timezone.utc).isoformat(),
                     criteria.strip(), selection))
+        if grouped:
+            from .sfedu_groups import VERSION, calculate
+            if not records:
+                raise ValueError("Для расчёта нужна выборка")
+            db.execute("INSERT INTO sfedu_groups VALUES (?,?,?)",
+                       (uid, VERSION, pair.dumps(calculate(records))))
     return uid
+
+
+def group_report(path, uid):
+    with closing(pair.connect(path, True)) as db:
+        row = db.execute("SELECT method, results FROM sfedu_groups WHERE sample=?", (uid,)).fetchone()
+    if row:
+        return row[0], json.loads(row[1])
 
 
 def snapshot(node):
@@ -167,7 +180,7 @@ def export(path, digest, node, extra=()):
         page.freeze_panes = "B2"
         for column in range(1, page.max_column + 1):
             width = 24
-            if page.title in ("Паспорт", "Достаточность", "Модель"):
+            if page.title in ("Паспорт", "Достаточность", "Модель", "Итоги", "Методика"):
                 width = 44 if column == 1 else 85
             elif page.title == "Выборка" and column in (10, 12):
                 width = 45
@@ -179,7 +192,7 @@ def export(path, digest, node, extra=()):
                 if page.title == "Паспорт" and cell.column == 1 or page.title != "Паспорт" and cell.row == 1:
                     cell.font = Font(bold=True, color="FFFFFF")
                     cell.fill = PatternFill("solid", fgColor="14594F")
-                if page.title in ("Паспорт", "Достаточность", "Модель") or cell.row == 1:
+                if page.title in ("Паспорт", "Достаточность", "Модель", "Итоги", "Методика") or cell.row == 1:
                     cell.alignment = Alignment(wrap_text=True, vertical="center")
                 if page.title == "Сочетания" and isinstance(cell.value, float):
                     cell.number_format = "0.0000"

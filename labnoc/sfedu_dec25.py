@@ -21,6 +21,10 @@ LAYOUT = {
 }
 
 
+def summary_only(sheet, table):
+    return table in (6, 8, 12) or (table == 11 and sheet.startswith("Мод с почвой Бат"))
+
+
 def measurements(cells, sources):
     if (sha256(sources.get(9, ("", b""))[1]).hexdigest() != BOOK or
             sha256(sources.get(10, ("", b""))[1]).hexdigest() != NOTE):
