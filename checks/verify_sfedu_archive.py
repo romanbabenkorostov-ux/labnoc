@@ -11,6 +11,29 @@ from labnoc import sfedu_archive as archive, workspace_pair as pair
 
 
 class ArchiveChecks(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("SFEDU_DEC25"), "Нужна внутренняя редакция 25.12")
+    def test_dec25(self):
+        from labnoc import sfedu_analysis as model
+        data = archive.receive(self.path, Path(os.environ["SFEDU_DEC25"]))
+        rows = model.rows(data, {})
+        self.assertEqual((len(data.samples), len(data.field), len(data.npk)), (6614, 1245, 392))
+        self.assertEqual(sum(r[1] == 0 for k, r in rows.items() if k[0] == 9), 162)
+        self.assertEqual(sum(bool(r[12]) for k, r in rows.items() if k[0] == 9), 315)
+        self.assertEqual(rows[9, "Мод с почвой НчГРЭС", "S12"][2:5], ("нг/г", 2026, "Ф"))
+        y = rows[9, "микрополевой НчГРЭС", "CF9"]
+        self.assertEqual(y[:4], ("Урожайность", 1.03, "т/га", ""))
+        self.assertIn("повтор показателя", y[7])
+        if 12 in data.sources:
+            self.assertIn("см (отчёт)", rows[9, "микрополевой НчГРЭС", "CB9"][2])
+            self.assertIn("н/о", rows[9, "микрополевой Батайский полигон", "J5"][7])
+        self.assertFalse(any(r[8] for r in rows.values()))
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.deserialize(Path(os.environ["SFEDU_DEC25"]).read_bytes())
+            db.execute("UPDATE measurement_units SET unit='г' WHERE addr='CF9'")
+            db.commit()
+            with self.assertRaisesRegex(ValueError, "CF9"):
+                archive.Archive(db.serialize())
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
