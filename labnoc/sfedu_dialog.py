@@ -14,6 +14,22 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog,
 from . import sfedu_archive as archive, workspace_pair as pair
 
 
+ARCHIVE_NAME = "SFEDU-2026-12-25-reports.sqlite"
+
+
+def navigation(dialog, layout, title):
+    row = QHBoxLayout()
+    layout.addLayout(row)
+    dialog.back = QPushButton("← Назад")
+    dialog.back.setShortcut("Alt+Left")
+    dialog.back.setAutoDefault(False)
+    dialog.back.clicked.connect(dialog.reject)
+    row.addWidget(dialog.back)
+    row.addWidget(QLabel(title))
+    row.addStretch()
+    return row
+
+
 def grid(title, headers):
     table = QTreeWidget()
     table.setAccessibleName(title)
@@ -40,24 +56,39 @@ def selected(table):
 
 
 class ArchiveDialog(QDialog):
-    def __init__(self, window):
-        super().__init__(window)
+    def __init__(self, window, parent=None):
+        super().__init__(parent or window)
         self.window = window
         self.path = window.path
         self.setWindowTitle("Архив ЮФУ 2026")
         self.resize(1170, 740)
         layout = QVBoxLayout(self)
+        nav = navigation(self, layout, "Архив ЮФУ 2026")
+        from .desktop import app_folder
+        self.local = app_folder() / "SFEDU" / ARCHIVE_NAME
+        self.quick = self.button(nav, "Принять архив ЮФУ от 25.12.2026", lambda: self.receive(self.local))
+        self.quick.setVisible(self.local.is_file())
+        self.quick.setToolTip(str(self.local))
+        self.example = self.button(nav, "Пример Ф2", lambda: self.analyze(example=True))
+        self.example.setToolTip("Выборка из Золотого пути. ДДТ, урожайность и дыхание почвы")
+        self.example.hide()
         bar = QHBoxLayout()
         layout.addLayout(bar)
         self.versions = QComboBox()
+        self.versions.setPlaceholderText("Нет принятого архива")
+        self.versions.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.versions.setMinimumContentsLength(12)
         self.versions.setAccessibleName("Редакция архива")
         bar.addWidget(self.versions, 1)
-        self.button(bar, "Принять архив SQLite…", self.receive)
+        self.button(bar, "Выбрать файл архива…", self.receive)
         self.analysis = self.button(bar, "Гипотезы и выборки…", self.analyze)
         self.analysis.setEnabled(False)
         self.save_source = self.button(bar, "Сохранить исходник…", self.export)
         self.save_source.setEnabled(False)
-        self.info = QLabel("Выберите архив SFEDU в формате SQLite. Рабочие измерения останутся без изменений.")
+        self.info = QLabel("Для четырёх серий опытов выберите " + ARCHIVE_NAME +
+                           ". Рабочая база и учебный пример demo.sqlite для приёма не подходят.")
+        self.info.setTextFormat(Qt.PlainText)
+        self.info.setWordWrap(True)
         layout.addWidget(self.info)
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
@@ -104,51 +135,92 @@ class ArchiveDialog(QDialog):
         with closing(pair.connect(self.path, True)) as db:
             for digest, name in db.execute("SELECT digest,name FROM sfedu_archive ORDER BY rowid DESC"):
                 self.versions.addItem(name + " · " + digest[:12], digest)
-        self.versions.activated.connect(lambda *_: window.guard(self.load))
+        self.versions.activated.connect(lambda *_: self.try_load())
         if self.versions.count():
-            self.load()
+            self.versions.setCurrentIndex(0)
+            self.try_load()
 
     def button(self, layout, label, action):
         button = QPushButton(label)
+        button.setAutoDefault(False)
         button.clicked.connect(lambda: self.window.guard(action))
         layout.addWidget(button)
         return button
 
-    def analyze(self):
+    def analyze(self, example=False):
         from .sfedu_analysis_dialog import AnalysisDialog
-        AnalysisDialog(self).exec()
+        dialog = AnalysisDialog(self)
+        if example:
+            dialog.select_example()
+        dialog.exec()
 
-    def receive(self):
-        filename, _ = QFileDialog.getOpenFileName(self, "Архив ЮФУ", "", "Архив (*.sqlite)")
-        if not filename:
-            return
-        if QMessageBox.question(self, "Внутренние материалы",
-                "В рабочей паре сохранятся все вложения, включая отчёты и комментарии. "
-                "При объединении пары они перейдут получателю. Продолжить?",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-            return
-        self.load(Path(filename))
+    def receive(self, source=None):
+        if source is None:
+            start = str(self.local) if self.local.is_file() else ""
+            filename, _ = QFileDialog.getOpenFileName(
+                self, "Выберите архив опытов ЮФУ", start,
+                "Архивы ЮФУ (SFEDU*.sqlite);;Все базы SQLite (*.sqlite)")
+            if not filename:
+                return
+            source = Path(filename)
+        self.try_load(source)
 
-    def load(self, source=None):
+    def try_load(self, source=None):
+        previous = getattr(self, "data", None)
+        try:
+            self.load(source, ask=True)
+        except Exception as exc:
+            if previous is not None:
+                self.versions.setCurrentIndex(self.versions.findData(previous.digest))
+                if self.data is not previous:
+                    self.data = previous
+                    self.populate()
+            elif hasattr(self, "data"):
+                del self.data
+                self.example.hide()
+                self.tabs.setEnabled(False)
+                self.analysis.setEnabled(False)
+                self.save_source.setEnabled(False)
+                self.agree.setEnabled(False)
+            name = source.name if source else "Сохранённая редакция"
+            action = ("Нажмите «Принять архив ЮФУ от 25.12.2026»" if not self.quick.isHidden()
+                      else "Выберите " + ARCHIVE_NAME)
+            self.info.setText(f"{name}. {exc} {action} или вернитесь кнопкой «Назад»." +
+                              (" Предыдущая редакция остаётся открытой." if previous else ""))
+
+    def confirm(self, source):
+        QApplication.restoreOverrideCursor()
+        try:
+            return QMessageBox.question(
+                self, "Приём архива ЮФУ",
+                f"Сохранить {source.name} в рабочей базе?\n"
+                "Вложения, отчёты и комментарии перейдут получателю при объединении баз.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+        finally:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+
+    def load(self, source=None, ask=False):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            data = archive.receive(self.path, source) if source else archive.read(self.path, self.versions.currentData())
+            if source:
+                confirm = (lambda: self.confirm(source)) if ask else None
+                data = archive.receive(self.path, source, confirm)
+                if data is None:
+                    return
+            else:
+                data = archive.read(self.path, self.versions.currentData())
             self.data = data
             if self.versions.findData(data.digest) < 0:
                 self.versions.insertItem(0, source.name + " · " + data.digest[:12], data.digest)
             self.versions.setCurrentIndex(self.versions.findData(data.digest))
             self.populate()
-        except Exception:
-            self.tabs.setEnabled(False)
-            self.analysis.setEnabled(False)
-            self.save_source.setEnabled(False)
-            self.agree.setEnabled(False)
-            self.info.setText("Ошибка чтения. Выберите сохранённую редакцию или другой файл.")
-            raise
+            self.quick.setVisible(self.local.is_file() and
+                                  self.versions.findText(ARCHIVE_NAME + " · ", Qt.MatchStartsWith) < 0)
         finally:
             QApplication.restoreOverrideCursor()
 
     def populate(self):
+        self.example.setVisible(bool(self.data.micro))
         self.tabs.setEnabled(True)
         self.analysis.setEnabled(True)
         self.save_source.setEnabled(True)

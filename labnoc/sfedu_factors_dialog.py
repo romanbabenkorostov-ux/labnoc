@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHB
 
 from . import sfedu_analysis as model, sfedu_factors as factors
 from .sfedu_analysis_dialog import label
-from .sfedu_dialog import grid, item
+from .sfedu_dialog import navigation, grid, item
 
 CASES = ("Шифр", "Год", "Вариант", "Y", "X1", "X2", "Адрес Y", "Адрес X1", "Адрес X2")
 
@@ -32,6 +32,7 @@ class FactorsDialog(QDialog):
         self.setWindowTitle("Факторы и достаточность · " + node.title)
         self.resize(1170, 735)
         layout = QVBoxLayout(self)
+        navigation(self, layout, "Факторы и достаточность")
         self.response = QComboBox()
         self.response.setAccessibleName("Отклик Y")
         layout.addWidget(self.response)

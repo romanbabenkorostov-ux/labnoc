@@ -198,6 +198,12 @@ class Questions(QScrollArea):
         intro.addWidget(text(step.get(topic, "ШАГ 2   /   УТОЧНЕНИЕ"), "step"))
         intro.addWidget(text(title, "title"))
         intro.addWidget(text(hint, "hint"))
+        if topic in ("find", "plan", "results", "methods"):
+            from .sfedu_practice import ROUTES, launch
+            train = QPushButton("Тренажёр Ф2 · " + ROUTES[topic])
+            train.setObjectName("primary")
+            train.clicked.connect(lambda: self.window.guard(lambda: launch(self.window, topic)))
+            intro.addWidget(train, 0, Qt.AlignLeft)
         header.addLayout(intro, 1)
         self.art = drawing(FIELD, 330, 142)
         self.art.setVisible(self.width() >= 920 and topic != "methods")

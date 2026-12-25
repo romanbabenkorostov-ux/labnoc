@@ -76,7 +76,7 @@ def summary(records):
             f"{sum(type(r[1]) not in (int, float) for r in values)} · формул {sum(bool(r[12]) for r in values)}")
 
 
-def save(path, data, title, author, criteria, records=None, *, grouped=False):
+def save(path, data, title, author, criteria, records=None, *, grouped=False, finding=None):
     if not all(s.strip() for s in (title, author, criteria)):
         raise ValueError("Укажите название, автора и условия проверки или состав выборки")
     uid = pair.uuid7()
@@ -101,6 +101,16 @@ def save(path, data, title, author, criteria, records=None, *, grouped=False):
                 raise ValueError("Для расчёта нужна выборка")
             db.execute("INSERT INTO sfedu_groups VALUES (?,?,?)",
                        (uid, VERSION, pair.dumps(calculate(records))))
+        if finding is not None:
+            question, reason = finding
+            if not grouped or not question.strip():
+                raise ValueError("Для вывода нужны групповой расчёт и гипотеза")
+            hypothesis = pair.uuid7()
+            db.execute("INSERT INTO sfedu_analysis VALUES (?,?,?,?,?,?,NULL)",
+                       (hypothesis, data.digest, question, author.strip(),
+                        datetime.now(timezone.utc).isoformat(), criteria.strip()))
+            archive.record_review(db, data.digest, pair.dumps(["Граф", hypothesis, uid]),
+                                  [], author, "Поддерживает", reason)
     return uid
 
 
@@ -158,7 +168,7 @@ def connect(path, digest, source, target, relation, seen, author, reason):
         archive.record_review(db, digest, pair.dumps(["Граф", source, target]), seen, author, relation, reason)
 
 
-def export(path, digest, node, extra=()):
+def export(path, digest, node, extra=(), *, guided=False):
     book = Workbook()
     sheet = book.active
     sheet.title = "Выборка"
@@ -177,7 +187,8 @@ def export(path, digest, node, extra=()):
             page.append(row)
         page.auto_filter.ref = page.dimensions
     for page in book:
-        page.freeze_panes = "B2"
+        if not guided:
+            page.freeze_panes = "B2"
         for column in range(1, page.max_column + 1):
             width = 24
             if page.title in ("Паспорт", "Достаточность", "Модель", "Итоги", "Методика"):
@@ -196,6 +207,9 @@ def export(path, digest, node, extra=()):
                     cell.alignment = Alignment(wrap_text=True, vertical="center")
                 if page.title == "Сочетания" and isinstance(cell.value, float):
                     cell.number_format = "0.0000"
+    if guided:
+        from .sfedu_workbook_guide import annotate
+        annotate(book)
     stream = BytesIO()
     book.save(stream)
     with path.open("xb") as file:

@@ -1,0 +1,658 @@
+"""Сквозной практикум Ф2. В учебной среде все изменения живут в памяти."""
+from contextlib import closing
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, Qt, QSignalBlocker, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QRegion
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar,
+    QPushButton, QScrollArea, QVBoxLayout, QWidget)
+
+from . import sfedu_analysis as model, sfedu_archive as archive, sfedu_groups as groups
+from . import workspace_pair as pair
+from .sfedu_dialog import ARCHIVE_NAME, grid, item
+from .sfedu_dec25 import LAYOUT
+
+SHEET = "микрополевой Батайский полигон"
+TITLE = "Ф2. Горчица и ДДТ, 2026"
+QUESTION = "На Ф2 при внесении НК и H₂O₂ содержание ДДТ в ризосфере ниже, а урожайность выше"
+CRITERION = "Оба отличия должны наблюдаться относительно необработанного фона Ф2."
+# Текст правильных ответов используется и в списках, и в обеих инструкциях.
+PICKS = {
+    0: SHEET,
+    1: "ДДТ, урожайность и дыхание",
+    4: "Фон Ф2 без обработки",
+    6: "Урожай близок к контролю, дыхание восстановилось частично",
+    7: "Проверить семена и провести независимый полевой опыт",
+}
+
+STEPS = [
+    ("Опыт", f"В списке «Выберите опыт» выберите «{PICKS[0]}».",
+     "Здесь изучали пестициды и учитывали урожай горчицы в 2026 году.",
+     "В модели нет урожая с делянки. Серия НчГРЭС относится к другому загрязнению."),
+    ("Показатели", f"В списке «Выберите показатели» выберите «{PICKS[1]}».",
+     "Рост урожайности сам по себе не доказывает восстановление микробного сообщества.",
+     "Нужны ДДТ, урожайность и субстрат-индуцированное дыхание."),
+    ("Исходные измерения", "Нажмите «Собрать выборку».",
+     "Проверьте объекты и адреса. Значение урожая относится к делянке, даже когда указано у двух органов.",
+     "Будут отобраны 54 ячейки. Это не число независимых делянок."),
+    ("Групповые средние", "Нажмите «Сравнить варианты».",
+     "ЛабНОЦ усреднит записи в пределах объекта и варианта. Для урожая повторные строки будут учтены один раз.",
+     "Ожидайте пять строк. ДДТ измеряли в трёх объектах."),
+    ("База сравнения", f"В списке «Выберите базу сравнения» выберите «{PICKS[4]}».",
+     "В разделе «Проверка» видно, почему спорные значения контрольной почвы исключены.",
+     "Выберите загрязнённую почву Ф2 без обработки. Контроль К нужен для других вопросов."),
+    ("Прибавка урожая", "В поле «Прибавка, т/га · Enter» введите 0,31 и нажмите Enter. Вводите только число, без т/га и знака %.",
+     "Из урожайности при обработке вычтите урожайность на фоне. Получится 1,68 - 1,37 = 0,31 т/га.",
+     "Если на клавиатуре точка, введите 0.31 и нажмите Enter."),
+    ("Научный вывод", f"В списке «Выберите научный вывод» выберите «{PICKS[6]}».",
+     "Сравните оба показателя с контролем К. Они характеризуют разные стороны восстановления.",
+     "Урожайность близка к контролю. Субстрат-индуцированное дыхание остаётся ниже половины контроля."),
+    ("Решение для участка", f"В списке «Следующее действие» выберите «{PICKS[7]}».",
+     "Опыт позволяет выделить перспективный вариант. По содержанию ДДТ в почве нельзя оценить безопасность семян.",
+     "Проверьте семена и повторите опыт на независимом участке."),
+    ("Автор расчёта", "В поле «Автор расчёта · Enter» введите «Учебный пример» без кавычек и нажмите Enter.",
+     "Имя автора сохраняется вместе с расчётом и научным выводом.",
+     "В учебной копии достаточно двух слов «Учебный пример». В рабочей базе указывайте своё имя."),
+    ("Фиксация", "Нажмите «Сохранить в учебной копии». Рабочая база не изменится.",
+     "Вместе с выборкой сохраняются результаты и связь с гипотезой «Поддерживает». Это описательная оценка.",
+     "В рабочей среде потребуется отдельное подтверждение. Можно пропустить запись."),
+    ("Отчёт", "Нажмите «Выгрузить XLSX…». Выберите папку, оставьте имя «Ф2 - горчица.xlsx» и сохраните файл. Нажмите «Открыть книгу» или «Не сейчас». Начните с листа «Итоги» и переходите по ссылкам «Далее →». После просмотра нажмите «Завершить».",
+     "Вверху каждого листа указано, зачем он нужен, где смотреть данные и как использовать результат. На листе «Вывод Ф2» проверьте ограничения.",
+     "Выгрузка включает данные ЮФУ. Выберите новое имя файла. «Назад» не удаляет экспортированные файлы."),
+]
+
+
+def text_label(text="", name=""):
+    widget = QLabel(text)
+    widget.setObjectName(name)
+    widget.setTextFormat(Qt.PlainText)
+    widget.setWordWrap(True)
+    return widget
+
+
+def choice(title, *options):
+    box = QComboBox()
+    box.addItems((title, *options))
+    box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    box.setMinimumContentsLength(12)
+    box.currentTextChanged.connect(box.setToolTip)
+    return box
+
+
+ROUTES = {"find": "Найти опыт", "plan": "Спланировать опыт",
+          "results": "Принять результаты", "methods": "Описать методику"}
+
+
+class Practice(QDialog):
+    steps = STEPS
+    topic = "find"
+
+    def __init__(self, desktop):
+        super().__init__(desktop)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setWindowTitle("Золотой путь · Ф2 · " + ROUTES[self.topic])
+        self.resize(1160, 715)
+        self.desktop = desktop
+        self.settings = desktop.settings
+        self.path = desktop.path
+        self.data = None
+        self.saved = None
+        self.skipped = []
+        self.history = []
+        self.step = 0
+        self.work = False
+        self.setStyleSheet("""
+            QDialog {background:#f1f5f2}
+            QLabel#heading {font:bold 15pt 'Segoe UI';color:#144f44}
+            QLabel#caption {font:bold 10pt 'Segoe UI';color:#186654}
+            QLabel#message {color:#853c14;font:bold 10pt 'Segoe UI'}
+            QFrame#card {background:white;border-radius:10px}
+            QComboBox,QLineEdit {background:white;padding:5px;border:1px solid #9eb9b1;border-radius:5px}
+            *[active="true"] {border:2px solid #00886d;background:#e1fff1;color:#103e34}
+            QProgressBar {border:0;background:#e3ede8;max-height:7px}
+            QProgressBar::chunk {background:#127965}
+            QTreeWidget {background:white;alternate-background-color:#eff6f2}
+        """)
+        layout = QVBoxLayout(self)
+        top = QHBoxLayout()
+        layout.addLayout(top)
+        self.routes = choice(*ROUTES.values())
+        self.routes.setAccessibleName("Маршрут Ф2")
+        self.routes.setCurrentText(ROUTES[self.topic])
+        self.routes.setMinimumWidth(210)
+        self.routes.activated.connect(self.navigate)
+        top.addWidget(self.routes, 1)
+        self.environment = choice("Учебная копия", "Рабочая база")
+        self.mode = choice("Обучение", "Сопровождение", "Самостоятельно")
+        for box, name in ((self.environment, "Среда"), (self.mode, "Режим")):
+            box.setAccessibleName(name)
+            box.setMinimumWidth(178)
+            top.addWidget(box)
+        self.restart = QPushButton("Сначала")
+        self.leave = QPushButton("Закрыть")
+        top.addWidget(self.restart)
+        top.addWidget(self.leave)
+        self.banner = text_label()
+        layout.addWidget(self.banner)
+        body = QHBoxLayout()
+        layout.addLayout(body, 1)
+        self.board = QFrame()
+        self.board.setObjectName("card")
+        body.addWidget(self.board, 2)
+        form = QGridLayout(self.board)
+        form.setColumnStretch(0, 1)
+        form.setColumnStretch(1, 1)
+        self.build_board(form)
+        self.shade = QWidget(self.board)
+        self.shade.setStyleSheet("background:rgba(15,35,34,132)")
+        self.shade.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.coach = QScrollArea()
+        self.coach.setFrameShape(QFrame.NoFrame)
+        self.coach.setWidgetResizable(True)
+        self.coach.setMinimumWidth(310)
+        body.addWidget(self.coach, 1)
+        card = QFrame()
+        card.setObjectName("card")
+        self.coach.setWidget(card)
+        side = QVBoxLayout(card)
+        side.setContentsMargins(17, 15, 17, 15)
+        self.count = text_label("", "caption")
+        self.progress = QProgressBar()
+        self.progress.setRange(0, len(self.steps))
+        self.progress.setTextVisible(False)
+        self.heading = text_label("", "heading")
+        self.upcoming = text_label("", "caption")
+        self.task = text_label()
+        self.task.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.task.setStyleSheet("font: bold 11pt 'Segoe UI'; color:#144f44; background:#e8f6ef; padding:9px")
+        self.why = text_label()
+        self.result = text_label("", "caption")
+        self.help = text_label()
+        for w in (self.count, self.progress, self.heading, self.task, text_label("Зачем", "caption"),
+                  self.why, self.result, self.help):
+            side.addWidget(w)
+        side.addStretch()
+        side.addWidget(self.upcoming)
+        self.message = text_label("", "message")
+        layout.addWidget(self.message)
+        bottom = QHBoxLayout()
+        layout.addLayout(bottom)
+        self.back = QPushButton("← Назад")
+        self.back.setShortcut("Alt+Left")
+        self.hint = QPushButton("Подсказка")
+        self.skip = QPushButton("Пропустить")
+        self.finish = QPushButton("Завершить")
+        self.finish.setObjectName("primary")
+        for b in (self.back, self.hint, self.skip, self.finish):
+            bottom.addWidget(b)
+        for b in self.findChildren(QPushButton):
+            b.setAutoDefault(False)
+        self.board.installEventFilter(self)
+        self.view.currentIndexChanged.connect(self.render)
+        self.back.clicked.connect(self.undo)
+        self.leave.clicked.connect(self.close)
+        self.finish.clicked.connect(self.complete)
+        self.hint.clicked.connect(lambda: self.help.setText(self.steps[self.step][3]))
+        self.skip.clicked.connect(self.skip_step)
+        self.restart.clicked.connect(self.reset)
+        self.environment.currentIndexChanged.connect(self.switch)
+        self.mode.currentIndexChanged.connect(self.refresh)
+        for index, control in enumerate(self.targets):
+            signal = (control.activated if isinstance(control, QComboBox) else
+                      control.returnPressed if isinstance(control, QLineEdit) else control.clicked)
+            signal.connect(lambda *_, i=index: self.attempt(i))
+        self.begin()
+
+    def navigate(self, index):
+        topic = list(ROUTES)[index]
+        self.routes.setCurrentText(ROUTES[self.topic])
+        if topic != self.topic:
+            self.remember()
+            def change():
+                launch(self.desktop, topic)
+                self.close()
+            self.desktop.guard(change)
+
+    def build_board(self, form):
+        self.series = choice("Выберите опыт", *LAYOUT)
+        self.metrics = choice("Выберите показатели", "Только урожайность", PICKS[1], "Только ДДТ")
+        self.build = QPushButton("Собрать выборку")
+        self.compare = QPushButton("Сравнить варианты")
+        self.view = choice("Исходные ячейки", "Все варианты", "Проверка", "Группы")
+        self.table = grid("Данные опыта Ф2", ())
+        self.table.setMinimumHeight(108)
+        self.base = choice("Выберите базу сравнения", "Контроль К", PICKS[4])
+        self.delta = QLineEdit()
+        self.delta.setPlaceholderText("Прибавка, т/га · Enter")
+        self.answer = choice("Выберите научный вывод", "Почва полностью восстановлена",
+                             PICKS[6],
+                             "Можно прогнозировать результат для всех участков")
+        self.decision = choice("Следующее действие", "Сразу рекомендовать обработку для всех полей",
+                               PICKS[7])
+        self.author = QLineEdit()
+        self.author.setPlaceholderText("Автор расчёта · Enter")
+        self.save = QPushButton("Сохранить расчёт и вывод")
+        self.export = QPushButton("Выгрузить XLSX…")
+        self.targets = [self.series, self.metrics, self.build, self.compare, self.base, self.delta,
+                        self.answer, self.decision, self.author, self.save, self.export]
+        for i, control in enumerate(self.targets):
+            control.setAccessibleName(self.steps[i][0])
+        for i, control in enumerate(self.targets[:4]):
+            form.addWidget(control, i//2, i%2)
+        form.addWidget(self.view, 2, 0, 1, 2)
+        form.addWidget(self.table, 3, 0, 1, 2)
+        form.setRowStretch(3, 1)
+        form.addWidget(self.base, 4, 0)
+        form.addWidget(self.delta, 4, 1)
+        form.addWidget(self.answer, 5, 0, 1, 2)
+        form.addWidget(self.decision, 6, 0, 1, 2)
+        form.addWidget(self.author, 7, 0)
+        form.addWidget(self.save, 7, 1)
+        form.addWidget(self.export, 8, 0, 1, 2)
+
+    def begin(self):
+        self.last_key = "practice/F2-last/" + pair.digest(str(self.path).encode())
+        initial = int(self.settings.value(self.last_key, "demo") == "work")
+        if initial:
+            self.environment.setCurrentIndex(1)
+        if self.data is None:
+            self.switch(0)
+
+    def switch(self, index):
+        from .desktop import app_folder
+        if self.data is not None:
+            self.remember()
+        try:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            if index:
+                self.desktop.require_db()
+                path = self.desktop.path
+                with closing(pair.connect(path, True)) as db:
+                    options = db.execute("SELECT digest FROM sfedu_archive ORDER BY rowid DESC").fetchall()
+                    data = next((a for (key,) in options if (a := archive.read(path, key)).micro), None)
+                    if data is None:
+                        raise ValueError("Сначала примите архив ЮФУ от 25 декабря в рабочей базе.")
+                    history = archive.history(db, data.digest)
+            else:
+                path = None
+                local = app_folder() / "SFEDU" / ARCHIVE_NAME
+                if not local.is_file():
+                    raise ValueError("Учебный архив не найден. Поместите " + ARCHIVE_NAME +
+                                     " в папку SFEDU рядом с программой или выберите рабочую базу.")
+                with local.open("rb") as stream:
+                    data = archive.Archive(stream.read(archive.MAX_SIZE + 1))
+                history = {}
+            rows = model.rows(data, history)
+            records = {k: r for k, r in rows.items() if k[0] == 9 and k[1] == SHEET and
+                       (r[0] in ("Урожайность", "ДДТ") or r[0].startswith("Субстрат-индуцированное дыхание"))}
+            if len(records) != 54:
+                raise ValueError("Для этого примера нужна полная серия Ф2 от 25 декабря.")
+            pages = groups.calculate(records)
+        except Exception as exc:
+            with QSignalBlocker(self.environment):
+                self.environment.setCurrentIndex(int(self.work))
+            self.message.setText(str(exc))
+            if self.data is None:
+                self.board.setEnabled(False)
+                self.skip.setEnabled(False)
+                self.banner.setText("Выберите доступную среду.")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.path, self.work, self.data = path, bool(index), data
+        self.settings.setValue(self.last_key, "work" if self.work else "demo")
+        self.records, self.pages = records, pages
+        self.tables = {name: (headers, rows) for name, headers, rows in pages}
+        rows = self.tables["Все варианты"][1]
+        crop, = (r for r in rows if r[3] == "Урожайность")
+        ddt, = (r for r in rows if r[2] == "ризосфера" and r[3] == "ДДТ")
+        breath, = (r for r in rows if r[3].startswith("Субстрат-индуцированное"))
+        self.gain = round(crop[11], 2)
+        loss = f"{-ddt[12]:.1f}".replace(".", ",")
+        gain = f"{self.gain:.2f}".replace(".", ",")
+        self.reason = f"На Ф2 в 2026 г. ДДТ в ризосфере ниже на {loss} %, урожайность выше на {gain} т/га."
+        self.levels = (f"От контроля К\nУрожайность {crop[13]:.1f} %\nДыхание почвы {breath[13]:.1f} %").replace(".", ",")
+        self.banner.setText(("Рабочая база · " + str(path) + " · Запись только после подтверждения."
+                             if self.work else "Учебная копия · Прогресс хранится в настройках. Рабочая база не изменяется."))
+        self.board.setEnabled(True)
+        self.key = "practice/F2-v1/" + data.digest + "/" + (pair.digest(str(path).encode()) if index else "demo")
+        self.restore()
+
+    def remember(self):
+        if self.data is None:
+            return
+        state = dict(step=self.step, history=self.history, mode=self.mode.currentIndex(), view=self.view.currentIndex(),
+                     fields=[w.currentIndex() if isinstance(w, QComboBox) else w.text()
+                             for w in self.targets if not isinstance(w, QPushButton)],
+                     saved=self.saved, skipped=self.skipped)
+        self.settings.setValue(self.key, json.dumps(state, ensure_ascii=False))
+        self.settings.sync()
+
+    def restore(self):
+        try:
+            state = json.loads(self.settings.value(self.key, "{}"))
+            self.step = max(0, min(len(self.steps)-1, int(state.get("step", 0))))
+            self.saved = state.get("saved")
+            self.history = state.get("history", [])[:self.step]
+            self.skipped = state.get("skipped", [])
+            fields = iter(state.get("fields", []))
+            for w in self.targets:
+                if isinstance(w, QComboBox):
+                    w.setCurrentIndex(next(fields, 0))
+                elif isinstance(w, QLineEdit):
+                    w.setText(next(fields, ""))
+            with QSignalBlocker(self.mode):
+                self.mode.setCurrentIndex(state.get("mode", 0))
+            self.view.setCurrentIndex(state.get("view", 0))
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            self.settings.remove(self.key)
+            self.restore()
+            return
+        self.refresh()
+
+    def reset(self):
+        if self.data is not None:
+            self.settings.remove(self.key)
+            self.restore()
+            if self.work:
+                self.message.setText("Начат новый проход. Прежние записи остаются в базе.")
+
+    def done(self, code):
+        if code != QDialog.Accepted:
+            self.remember()
+        super().done(code)
+
+    def complete(self):
+        if self.data is not None:
+            self.settings.remove(self.key)
+            self.settings.remove(self.last_key)
+        self.accept()
+
+    def eventFilter(self, obj, event):
+        if obj is self.board and event.type() in (QEvent.Show, QEvent.Resize, QEvent.LayoutRequest):
+            QTimer.singleShot(0, self, self.spotlight)
+        return super().eventFilter(obj, event)
+
+    def spotlight(self):
+        if not hasattr(self, "shade"):
+            return
+        self.shade.setGeometry(self.board.rect())
+        mask = QRegion(self.board.rect())
+        exposed = [self.targets[self.step]]
+        if self.step >= 3 or self.topic != "find":
+            exposed.extend([self.view, self.table])
+        for control in exposed:
+            mask -= QRegion(control.geometry().adjusted(-3, -3, 3, 3))
+        self.shade.setMask(mask)
+        self.shade.raise_()
+        self.shade.setVisible(self.mode.currentIndex() == 0)
+
+    def refresh(self):
+        if self.data is None:
+            return
+        title, action, why, _ = self.steps[self.step]
+        mode = self.mode.currentIndex()
+        self.coach.setVisible(mode != 2)
+        self.coach.verticalScrollBar().setValue(0)
+        self.count.setText(f"ШАГ {self.step+1} ИЗ {len(self.steps)}    /    Ф2")
+        self.heading.setText(title)
+        self.upcoming.setText("Далее · " + self.steps[self.step+1][0] if self.step+1 < len(self.steps)
+                              else "Завершите занятие, чтобы сбросить прогресс.")
+        self.progress.setValue(self.step+1)
+        if self.work and self.step == 8:
+            action = "В поле «Автор расчёта · Enter» введите свои фамилию и имя и нажмите Enter."
+        if self.work and self.step == 9:
+            action = ("Проверьте вывод и путь к базе. Если согласны, нажмите «Записать в базу…» "
+                      "и подтвердите запись. Для продолжения без записи нажмите «Пропустить».")
+        self.task.setText(action)
+        self.why.setText(why)
+        self.message.clear()
+        self.help.clear()
+        self.back.setEnabled(self.step > 0)
+        self.skip.setEnabled(self.step < len(self.steps)-1)
+        self.hint.setVisible(mode != 2)
+        self.skip.setVisible(mode != 2)
+        self.finish.setText("Завершить" if self.step == len(self.steps)-1 else "Завершить досрочно")
+        self.configure()
+        for i, control in enumerate(self.targets):
+            control.setEnabled(i == self.step or mode != 0)
+            control.setProperty("active", i == self.step and mode != 2)
+            control.style().unpolish(control)
+            control.style().polish(control)
+        self.render()
+        self.spotlight()
+        if mode != 2:
+            self.targets[self.step].setFocus()
+        self.remember()
+
+    def configure(self):
+        self.view.setEnabled(self.step >= 4)
+        self.save.setToolTip(QUESTION + ". " + self.reason)
+        self.result.setText(self.summary())
+        self.save.setText("Записать в базу…" if self.work else "Сохранить в учебной копии")
+
+    def summary(self):
+        if self.step == 10:
+            if self.saved:
+                return ("Расчёт и гипотеза связаны в рабочей базе." if self.work else
+                        "Учебный вывод сохранён до завершения занятия.") + "\n" + self.reason
+            return "Запись пропущена. Можно выгрузить расчёт без фиксации в базе."
+        if self.step == 9:
+            return QUESTION + ".\n\n" + self.reason + "\n" + self.levels
+        if self.step >= 6:
+            return self.reason + "\n\n" + self.levels
+        if self.step >= 4:
+            return "Получено пять строк. ДДТ в ризосфере сравните только с фоном.\nНК + H₂O₂ - нанокомпозит с пероксидом. Ф - загрязнённый фон. К - контроль."
+        if self.step == 1:
+            return "Выбрана почва Батайского полигона. Опыт 2026 года, горчица сарептская."
+        if self.step == 2:
+            return "Выбраны ДДТ, урожайность и дыхание почвы."
+        if self.step == 3:
+            return f"В выборке {len(self.records)} исходных ячеек."
+        return ""
+
+    def render(self):
+        if self.data is None:
+            return
+        self.table.clear()
+        page = self.view.currentText()
+        if self.step < 3:
+            headers, rows = ("Объект", "Вопрос исследования"), [
+                ("Ризосфера", "Сколько ДДТ осталось у корней?"),
+                ("Делянка", "Как изменился урожай горчицы?"),
+                ("Почва", "Как изменилось дыхание?")]
+        elif self.step == 3 or page == "Исходные ячейки":
+            headers = ("Ячейка", "Объект", "Вариант", "Показатель", "Значение", "Ед.")
+            rows = [(r[10], r[5], r[4], r[0], r[1], r[2]) for r in self.records.values()]
+        elif page == "Все варианты":
+            headers = ("Показатель", "Объект", "Ф", "НК + H₂O₂", "К", "К фону, %")
+            rows = [(r[3].split(",")[0].replace("Субстрат-индуцированное дыхание", "Дыхание") +
+                     ", " + r[4], r[2], r[6], r[10], r[5], r[12])
+                    for r in self.tables[page][1]]
+        else:
+            headers, rows = self.tables[page]
+        self.table.setColumnCount(len(headers))
+        self.table.setHeaderLabels(headers)
+        for row in rows:
+            entry = item(self.table, [f"{v:.2f}".replace(".", ",") if isinstance(v, float)
+                                      else "нет оценки" if v is None else v for v in row])
+            for i in range(len(row)):
+                entry.setToolTip(i, entry.text(i))
+        for i in range(len(headers)):
+            self.table.resizeColumnToContents(i)
+            if page == "Все варианты":
+                self.table.setColumnWidth(i, self.table.columnWidth(i) + 6)
+        self.table.horizontalScrollBar().setValue(0)
+        if self.step >= 4 and page == "Все варианты":
+            for i, row in enumerate(rows):
+                if row[0].startswith("Урожайность" if self.step == 5 else "ДДТ") and row[1] not in ("корни", "надземная часть"):
+                    self.table.setCurrentItem(self.table.topLevelItem(i))
+
+    def undo(self):
+        if not self.step:
+            return
+        self.step -= 1
+        view = self.history.pop() if self.history else 0
+        self.skipped = [i for i in self.skipped if i < self.step]
+        for control in self.targets[self.step:]:
+            if isinstance(control, QComboBox):
+                control.setCurrentIndex(0)
+            elif isinstance(control, QLineEdit):
+                control.clear()
+        self.view.setCurrentIndex(view)
+        had_record = self.saved is not None
+        self.saved = None
+        self.refresh()
+        if self.work and had_record:
+            self.message.setText("Ранее записанный результат сохранён. Новая запись создаст отдельную версию.")
+
+    def skip_step(self):
+        if self.step >= len(self.steps)-1:
+            return
+        self.history.append(self.view.currentIndex())
+        control = self.targets[self.step]
+        if isinstance(control, QComboBox):
+            control.setCurrentIndex(self.expected()[self.step])
+        if self.step in (5, 6, 7, 8, 9):
+            self.skipped.append(self.step)
+        if self.step == 3:
+            self.view.setCurrentIndex(1)
+        self.step += 1
+        self.refresh()
+        self.message.setText("Запись пропущена." if self.step == 10 else "Шаг пропущен. Для продолжения используется пример Ф2.")
+
+    def expected(self):
+        return {i: self.targets[i].findText(value) for i, value in PICKS.items()}
+
+    def attempt(self, index):
+        self.desktop.guard(lambda: self.perform(index))
+
+    def perform(self, index):
+        if index != self.step and self.mode.currentIndex() == 0:
+            return
+        if index in self.expected() and self.targets[index].currentIndex() != self.expected()[index]:
+            self.message.setText(self.steps[index][3])
+            if index < self.step:
+                self.step = index
+                self.history = self.history[:index]
+                self.skipped = [j for j in self.skipped if j < index]
+                self.saved = None
+                self.refresh()
+                self.message.setText(self.steps[index][3])
+            return
+        if index == 5 and not self.valid_gain():
+            self.message.setText("Замените введённое значение на 0,31 и нажмите Enter. Это разность 1,68 - 1,37 в т/га.")
+            return
+        if index == 8 and not self.author.text().strip():
+            self.message.setText(self.task.text())
+            return
+        if index == 10:
+            if self.step < 4:
+                self.message.setText("Сначала соберите выборку и сравните варианты.")
+            else:
+                self.export_book()
+            return
+        if index in (2, 3) and (self.series.currentText() != SHEET or self.metrics.currentText() != PICKS[1]):
+            self.message.setText("Для примера нужны микрополевой опыт Батайского полигона и три показателя.")
+            return
+        if index > self.step and index not in (2, 3, 9):
+            self.message.setText("Ответ принят. Следующее действие · " + self.steps[self.step][0])
+            return
+        if index == 9 and not self.record():
+            return
+        self.history = self.history[:index] + [self.view.currentIndex()]
+        if index in (3, 4):
+            self.view.setCurrentIndex(1)
+        if index < self.step and index != 9:
+            self.skipped = [i for i in self.skipped if i < index]
+            self.saved = None
+        self.step = index + 1
+        self.refresh()
+
+    def valid_gain(self):
+        try:
+            return float(self.delta.text().strip().replace(",", ".")) == self.gain
+        except ValueError:
+            return False
+
+    def record(self):
+        if not self.valid_gain() or any(self.targets[i].currentIndex() != value for i, value in self.expected().items()):
+            self.message.setText("Проверьте выбранные значения и научный вывод перед записью.")
+            return False
+        if self.skipped or not self.author.text().strip():
+            self.message.setText("Для записи вернитесь к пропущенным шагам или пропустите фиксацию.")
+            return False
+        if self.work:
+            if self.desktop.path != self.path:
+                raise ValueError("Рабочая база переключена. Закройте практикум и откройте его заново.")
+            if QMessageBox.question(self, "Запись в рабочую базу",
+                    f"{self.path}\n\n{QUESTION}.\n{self.reason}\n\n"
+                    "Создать новую выборку, гипотезу и связь «Поддерживает»? "
+                    "Кнопка «Назад» не удалит их.", QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No) != QMessageBox.Yes:
+                return False
+            self.saved = model.save(self.path, self.data, TITLE, self.author.text(), CRITERION,
+                                    self.records, grouped=True, finding=(QUESTION, self.reason))
+        else:
+            self.saved = {"uid": pair.uuid7(), "author": self.author.text().strip(),
+                          "recorded": datetime.now(timezone.utc).isoformat(),
+                          "hypothesis": QUESTION, "relation": "Поддерживает", "reason": self.reason}
+        return True
+
+    def export_book(self):
+        name, _ = QFileDialog.getSaveFileName(self, "Данные ЮФУ для внутренней работы",
+                                               "Ф2 - горчица.xlsx", "Excel (*.xlsx)")
+        if not name:
+            return
+        path = Path(name if name.lower().endswith(".xlsx") else name+".xlsx")
+        if self.work and self.saved:
+            with closing(pair.connect(self.path, True)) as db:
+                node = model.graph(db, self.data.digest)[0][self.saved]
+            pages = model.group_report(self.path, self.saved)[1]
+        else:
+            trial = self.saved or {}
+            node = model.Node(trial.get("uid", ""), TITLE, trial.get("author", self.author.text().strip()),
+                              trial.get("recorded", datetime.now(timezone.utc).isoformat()), CRITERION,
+                              pair.dumps(list(self.records.items())))
+            pages = self.pages
+        notes = [("Среда", "Рабочая база" if self.work else "Учебная копия"),
+                 ("Гипотеза", QUESTION), ("Наблюдение", self.reason), ("Контроль", self.levels),
+                 ("Связь", "Поддерживает" if self.saved else "Не зафиксирована"),
+                 ("Ограничение", "Нужны анализ семян и проверка на независимом участке.")]
+        try:
+            model.export(path, self.data.digest, node,
+                         [*pages, ("Вывод Ф2", ("Раздел", "Текст"), notes)], guided=True)
+        except FileExistsError:
+            self.message.setText("Файл уже существует. Нажмите «Выгрузить XLSX…» и выберите новое имя.")
+            return
+        self.message.setText("Сохранено · " + str(path))
+        self.offer_open(path, "Начните с листа «Итоги». Ссылки «Далее →» ведут к следующим листам.")
+
+    def offer_open(self, path, details):
+        prompt = QMessageBox(self)
+        prompt.setWindowTitle("Книга Ф2 сохранена")
+        prompt.setTextFormat(Qt.PlainText)
+        prompt.setText(f"Открыть книгу?\n{path}")
+        prompt.setInformativeText(details)
+        prompt.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        prompt.button(QMessageBox.Yes).setText("Открыть книгу")
+        prompt.button(QMessageBox.No).setText("Не сейчас")
+        prompt.setDefaultButton(QMessageBox.Yes)
+        if prompt.exec() == QMessageBox.Yes and not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve()))):
+            self.message.setText(f"Книга сохранена. Откройте её вручную в программе для XLSX · {path}")
+
+
+def launch(desktop, topic="find"):
+    window = next((w for w in desktop.findChildren(Practice) if w.topic == topic and w.isVisible()), None)
+    if window is None:
+        if topic == "find":
+            window = Practice(desktop)
+        else:
+            from .sfedu_lessons import Lesson
+            window = Lesson(desktop, topic)
+    window.showNormal()
+    window.raise_()
+    window.activateWindow()

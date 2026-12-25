@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout,
 
 from . import sfedu_analysis as model, sfedu_groups as groups, workspace_pair as pair
 from .sfedu_analysis_dialog import accept, label
-from .sfedu_dialog import grid, item
+from .sfedu_dialog import navigation, grid, item
 
 
 class GroupsDialog(QDialog):
@@ -22,6 +22,7 @@ class GroupsDialog(QDialog):
         saved = model.group_report(parent.path, uid) if uid else None
         self.pages = saved[1] if saved else groups.calculate(self.records)
         layout = QVBoxLayout(self)
+        navigation(self, layout, "Групповой анализ")
         self.status = label(("Сохранённый расчёт · " + saved[0] if saved else "Расчёт · " + groups.VERSION)
                             + " · " + self.node.title)
         layout.addWidget(self.status)

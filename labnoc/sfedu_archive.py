@@ -52,7 +52,7 @@ class Archive:
             db.execute("PRAGMA query_only=ON")
             tables = {r[1] for r in db.execute("PRAGMA table_list") if r[2] == "table"}
             if not {"sources", "points", "npk_links", "questions", "model_values"} <= tables:
-                raise ValueError("Нужен архив со связями NPK и данными для модели от 24.12.2026")
+                raise ValueError("В этом файле нет архива опытов ЮФУ. Рабочие и учебные базы SQLite открываются через меню «Данные».")
             if db.execute("PRAGMA integrity_check").fetchone() != ("ok",) or db.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("Нарушена целостность архива ЮФУ")
             self.questions = list(db.execute("SELECT id,topic,question FROM questions ORDER BY id"))
@@ -197,10 +197,14 @@ class Archive:
         return target
 
 
-def receive(path, source):
+def receive(path, source, confirm=None):
+    if source.samefile(path):
+        raise ValueError("Выбрана текущая рабочая база. Она уже открыта.")
     with source.open("rb") as stream:
         raw = stream.read(MAX_SIZE + 1)
     archive = Archive(raw)
+    if confirm is not None and not confirm():
+        return None
     with closing(pair.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         stored = db.execute("SELECT content FROM sfedu_archive WHERE digest=?", (archive.digest,)).fetchone()
