@@ -168,6 +168,34 @@ def connect(path, digest, source, target, relation, seen, author, reason):
         archive.record_review(db, digest, pair.dumps(["Граф", source, target]), seen, author, relation, reason)
 
 
+def report_html(book, workbook):
+    from base64 import b64encode
+    from html import escape
+    parts = ['<!doctype html><html lang="ru"><meta charset="utf-8"><title>ЛабНОЦ · Опыт</title>',
+             '<style>body{font:16px Segoe UI,sans-serif;margin:3%;color:#163d34}a{color:#075b50}'
+             'section{overflow:auto;max-height:70vh}table{border-collapse:collapse;font-size:14px}'
+             'td,th{padding:7px;border:1px solid #d0ddd8;min-width:100px;max-width:420px;overflow-wrap:anywhere}'
+             'th{background:#14594f;color:white;position:sticky;top:0}tr:nth-child(even){background:#eff6f3}'
+             'strong{color:#913a16}</style><body><h1 id="top">ЛабНОЦ · Эксперимент</h1>',
+             '<p><strong>Для внутренней работы. Содержит результаты и вложенную книгу XLSX.</strong></p>',
+             '<p><a download="experiment.xlsx" href="data:application/vnd.openxmlformats-officedocument.'
+             'spreadsheetml.sheet;base64,' + b64encode(workbook).decode("ascii") + '">Скачать XLSX</a></p>']
+    parts.append(" · ".join(f'<a href="#s{i}">{escape(page.title)}</a>' for i,page in enumerate(book)))
+    for i, page in enumerate(book):
+        parts.append(f'<h2 id="s{i}">{escape(page.title)}</h2>')
+        guided = page.freeze_panes == "A7"
+        if guided:
+            for n in range(2, 5):
+                parts.append("<p>" + escape(str(page.cell(n, 2).value or "")) + "</p>")
+        parts.append("<section><table>")
+        for pos, row in enumerate(page.iter_rows(min_row=6 if guided else 1, values_only=True)):
+            tag = "td" if pos else "th"
+            parts.append("<tr>" + "".join(f"<{tag}>{escape(str(v)) if v is not None else ''}</{tag}>"
+                                         for v in row) + "</tr>")
+        parts.append('</table></section><p><a href="#top">К оглавлению</a></p>')
+    return "".join(parts + ["</body></html>"]).encode("utf8")
+
+
 def export(path, digest, node, extra=(), *, guided=False):
     book = Workbook()
     sheet = book.active
@@ -212,5 +240,8 @@ def export(path, digest, node, extra=(), *, guided=False):
         annotate(book)
     stream = BytesIO()
     book.save(stream)
+    content = stream.getvalue()
+    if path.suffix.lower() == ".html":
+        content = report_html(book, content)
     with path.open("xb") as file:
-        file.write(stream.getvalue())
+        file.write(content)

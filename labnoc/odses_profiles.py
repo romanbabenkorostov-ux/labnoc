@@ -364,7 +364,7 @@ def search(path, reference, indicator, *, primary_only=False):
         uid = pair.uuid7()
         db.execute("INSERT INTO observation_search VALUES (?,?,?,?,?)",
                    (uid, datetime.now(timezone.utc).isoformat(), None, pair.dumps(criteria), pair.dumps(snapshot)))
-        if not rows:
+        if not rows or selected.get("incoming"):
             db.execute("INSERT INTO assignment_draft(id,search_id,created) VALUES (?,?,?)",
                        (pair.uuid7(), uid, datetime.now(timezone.utc).isoformat()))
     return uid, rows
@@ -385,6 +385,10 @@ def history(db):
         if request.get("primary_only"):
             label = "Только первичные · " + label
         rows = data["observations"] or [["Нет данных · черновик"] + [""] * (len(RESULTS)-1)]
+        if data["profile"].get("incoming"):
+            issued = db.execute("SELECT id FROM odses_order WHERE search_id=? LIMIT 1", (uid,)).fetchone()
+            status = "Задание выдано" if issued else "Входящий запрос · черновик"
+            rows = [[status] + [""] * (len(RESULTS)-1)] + data["observations"]
         for row in rows:
             if len(row) == len(RESULTS) - 1:
                 row.append("Не указан")

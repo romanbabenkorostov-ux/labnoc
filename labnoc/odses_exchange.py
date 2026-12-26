@@ -36,6 +36,9 @@ def draft(path, row):
                                         (row[-1],)).fetchone()
     criteria = json.loads(criteria)
     profile = json.loads(snapshot)["profile"]
+    if profile.get("incoming"):
+        from .incoming_request import fields
+        return fields(profile["incoming"])
     questions = list(profile["issues"])
     if row[8]:
         questions.extend(row[8].split(" / "))

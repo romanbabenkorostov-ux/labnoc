@@ -79,3 +79,53 @@ class Routes(unittest.TestCase):
                 page.complete()
                 desktop.close()
                 app.processEvents()
+
+    def test_two_installations(self):
+        from contextlib import closing
+        from PySide6.QtCore import QTimer
+        app = QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            desktop = QWidget()
+            desktop.guard = lambda f: f()
+            desktop.settings = QSettings(str(root / "test.ini"), QSettings.IniFormat)
+            desktop.path = root / "live.sqlite"
+            with patch.object(lessons, "training_folder", return_value=root / "practice"), \
+                 patch.object(QFileDialog, "getExistingDirectory", return_value=folder), \
+                 patch.object(QFileDialog, "getOpenFileName", side_effect=lambda *a: (a[2], "")):
+                launch(desktop, "team")
+                page = desktop.findChild(Practice)
+                for i in range(4):
+                    box = page.targets[i]
+                    box.setCurrentText(page.lesson[i].answer)
+                    box.activated.emit(box.currentIndex())
+                page.targets[4].click()
+                self.assertEqual(page.step, 5, page.message.text())
+                self.assertNotEqual(page.data, page.partner_db)
+                def accept():
+                    dialog = app.activeModalWidget()
+                    next(b for b in dialog.buttons() if b.text() == "Принять в базу").click()
+                QTimer.singleShot(0, lambda: app.activeModalWidget().reject())
+                page.targets[5].click()
+                self.assertEqual(page.step, 5)
+                QTimer.singleShot(0, accept)
+                page.targets[5].click()
+                self.assertEqual(page.step, 6, page.message.text())
+                with closing(lessons.pair.connect(page.partner_db, True)) as db:
+                    plan = lessons.team.order(db, page.saved["order"])
+                    self.assertEqual(plan["assignment"]["role"], "Исполнитель")
+                    self.assertEqual(len(plan["assignment"]["rows"]), 6)
+                page.targets[6].click()
+                self.assertEqual(page.step, 7, page.message.text())
+                page.close()
+                launch(desktop, "team")
+                page, = [p for p in desktop.findChildren(Practice) if p.isVisible()]
+                self.assertEqual(page.step, 7)
+                QTimer.singleShot(0, accept)
+                page.targets[7].click()
+                self.assertTrue(page.saved.get("done"), page.message.text())
+                self.assertEqual(len(page.saved["rows"]), 6)
+                self.assertFalse(desktop.path.exists())
+                page.complete()
+                desktop.close()
+                app.processEvents()

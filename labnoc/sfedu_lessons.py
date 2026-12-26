@@ -6,10 +6,11 @@ from pathlib import Path
 from typing import NamedTuple
 
 from openpyxl import Workbook, load_workbook
-from PySide6.QtCore import QStandardPaths
-from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QPushButton
+from PySide6.QtCore import QStandardPaths, Qt
+from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QPushButton, QMessageBox
 
 from . import method_drafts, odses_exchange as exchange, odses_profiles, workspace_pair as pair
+from . import odses_team as team, odses_transfer as transfer
 from .sfedu_dialog import grid, item
 from .sfedu_practice import Practice, ROUTES, choice
 
@@ -39,9 +40,31 @@ METHOD = "Определение ДДТ в ризосфере"
 VARIANTS = "Ф2 без обработки\nФ2 + НК + H₂O₂"
 SIMULATED = (330, 340, 335, 155, 165, 160)
 LESSONS = {
+    "team": [
+        select("Кто ставит задачу?", "Постановщик", "Исполнитель",
+               "Анна формулирует вопрос о ДДТ в ризосфере и заказывает измерения. В паспорте задания она указана как постановщик."),
+        select("Кто определяет схему?", "Руководитель дизайна", "Нормоконтроль",
+               "Борис задаёт фон и обработку, по три делянки, одну параллель, единицы и контроль. Параллель не заменяет полевую повторность."),
+        select("Роль в задании", "Исполнитель", "Постановщик",
+               "Вера получает шесть строк. В «Участники и сверка…» выберите «Новый участник», укажите ФИО и роль. Для нового человека оставьте UUIDv7 пустым. При повторном назначении выберите прежний UUID."),
+        select("Кто проверяет оформление?", "Нормоконтроль", "Исполнитель",
+               "Глеб сверяет метод, единицы, условия и номера проб. Роли обозначают ответственность. Сами по себе они не ограничивают доступ к файлу."),
+        Step("Выдать задание HTML", "Нажмите «Выдать задание HTML» и выберите папку для учебного обмена.",
+             "Копия А. Постановщик выдаёт план. Из шести строк создаём подзадание Вере и карточку HTML ODSES со встроенной книгой. В реальной программе выберите подзадание и «Экспорт HTML».",
+             "Папка занятия содержит XLSX и HTML. Передайте исполнителю файл «Задание …html»."),
+        Step("Импортировать опыт", "Нажмите «Импортировать опыт». Откройте предложенный файл «Задание …html», проверьте паспорт и нажмите «Принять в базу».",
+             "Копия Б. В обычной программе откройте «Принять результаты» → «В XLSX или HTML ODSES». Здесь в отдельную учебную базу переносится план с ключами строк. Измерений пока нет.",
+             "Нужна карточка задания ODSES. Отчёт шага 12, научная реклама и одноимённая книга XLSX не заменяют её."),
+        Step("Подготовить возврат", "Нажмите «Подготовить возврат». Сверьте шесть условных чисел в таблице.",
+             "Копия Б. Исполнитель заполняет факт в «Среда-окружение» C2 и значения в «Реакция-эффекты» D2-D7. Тренажёр заполняет копию, проверяет и принимает её, затем выгружает HTML возврата.",
+             "В рабочей программе примите заполненный XLSX у исполнителя и выберите «Экспорт HTML» в «ODSES · Возвраты»."),
+        Step("Проверить и принять возврат", "Нажмите «Проверить и принять возврат». Выберите «Возврат …html». После сверки нажмите «Принять в базу», затем «Завершить».",
+             "Копия А. Нормоконтроль сверяет исполнителя, роль, единицы, шесть проб и условия. При расхождении вернитесь к исполнителю. Приём не подтверждает научную гипотезу.",
+             "Учебные значения в мкг/кг по порядку проб: 330, 340, 335, 155, 165, 160. Для проверки используйте «Показать подробности»."),
+    ],
     "plan": [
         select("Основание", "Ф2 · Батайский полигон", "Ф1 · НчГРЭС",
-               "В опыте 2026 года среднее содержание ДДТ у корней было ниже при обработке. Проверим результат на новом участке."),
+               "Здесь планируем анализ почвы у корней. Для входящего запроса на семена выберите маршрут «14 · Карточка коллег» → «Взять в работу…»."),
         select("Объект", OBJECT, "Семена горчицы",
                "Сравниваем ДДТ в почве у корней. Определение в семенах требует отдельного задания."),
         select("Показатель", "ДДТ, мкг/кг", "Урожайность, т/га",
@@ -113,10 +136,10 @@ def cards():
             for i, (name, metric, unit, obj, question) in enumerate(items, 1)]
 
 
-def issue(database, folder):
+def issue(database, folder, author="Учебный пример"):
     with closing(pair.connect(database, True)) as db:
         draft = db.execute("SELECT title FROM method_draft WHERE title=? AND indicator='ДДТ'", (METHOD,)).fetchone()
-    fields = dict(project=PROJECT, author="Учебный пример", executor="Учебная лаборатория",
+    fields = dict(project=PROJECT, author=author, executor="Учебная лаборатория",
                   hypothesis="На Ф2 после обработки содержание ДДТ в ризосфере ниже, чем на фоне.",
                   goal="Проверка различия на независимом участке", indicator="ДДТ", unit="мкг/кг",
                   method=(draft[0] + " · учебный черновик" if draft else METHOD + " · запросить протокол"),
@@ -128,13 +151,18 @@ def issue(database, folder):
     return exchange.issue(database, search, fields, folder)
 
 
-def example_return(database, folder):
+def example_return(database, folder, uid=None):
     with closing(pair.connect(database, True)) as db:
-        row = db.execute("SELECT workbook FROM odses_order ORDER BY issued DESC LIMIT 1").fetchone()
+        if uid:
+            row = db.execute("SELECT workbook FROM odses_order WHERE id=?", (uid,)).fetchone()
+            if not row:
+                raise ValueError("Повторите импорт задания в копию Б.")
+        else:
+            row = db.execute("SELECT workbook FROM odses_order ORDER BY issued DESC LIMIT 1").fetchone()
     if not row:
         row = (issue(database, folder).read_bytes(),)
     with closing(load_workbook(BytesIO(row[0]))) as book:
-        book[exchange.ENVIRONMENT]["C2"] = OBJECT
+        book[exchange.ENVIRONMENT]["C2"] = book[exchange.ENVIRONMENT]["B2"].value
         for i, value in enumerate(SIMULATED, 2):
             book[exchange.REACTION][f"D{i}"] = value
             book[exchange.REACTION][f"E{i}"] = "Условное число для обучения"
@@ -168,9 +196,13 @@ def export_cards(path):
 
 
 class Lesson(Practice):
-    def __init__(self, desktop, topic):
+    def __init__(self, desktop, topic, *, incoming=None):
+        self.incoming = incoming
         self.topic = topic
         self.lesson = LESSONS[topic]
+        if incoming:
+            self.lesson = list(self.lesson)
+            self.lesson[0] = self.lesson[0]._replace(why="ЮФУ выполняет учебный запрос из Рассвета. Получите шесть условных значений ДДТ в семенах горчицы для выданного задания.")
         self.steps = [s[:4] for s in self.lesson]
         super().__init__(desktop)
 
@@ -198,8 +230,16 @@ class Lesson(Practice):
     def begin(self):
         self.environment.setEnabled(False)
         self.environment.setItemText(0, "Учебная база Ф2")
-        self.data = pair.discover(training_folder())
+        if self.incoming:
+            self.data = pair.discover(training_folder() / "incoming")
+        elif self.topic == "team":
+            self.data = pair.discover(training_folder() / "office")
+            self.partner_db = pair.discover(training_folder() / "performer")
+        else:
+            self.data = pair.discover(training_folder())
         self.key = "practice/F2-extra-v1/" + self.topic
+        if self.incoming:
+            self.key += "/" + self.incoming
         self.last_key = self.key + "/last"
         self.restore()
 
@@ -213,15 +253,33 @@ class Lesson(Practice):
                                 + " · " + Path(self.saved["path"]).name)
         else:
             self.banner.setText("Отдельная учебная база Ф2. «Назад» меняет шаг. Выданные файлы и записи сохраняются.")
+        if self.topic == "team":
+            self.banner.setText("Две учебные копии «ПочваКонтроль» · А выдаёт и сверяет, Б выполняет. Рабочая база не меняется.")
+            if self.step == 7 and not self.saved.get("done"):
+                self.finish.setText("Завершить досрочно")
+                self.upcoming.setText("Далее · Сверьте шесть строк квитанции.")
+            if self.saved.get("done"):
+                self.task.setText("Сверьте шесть строк квитанции и нажмите «Завершить».")
+                self.targets[7].setText("Завершить")
+            else:
+                self.targets[7].setText(self.lesson[7].title)
+        if self.incoming:
+            self.banner.setText("Рассвет → ЮФУ · Учебный запрос · ДДТ в семенах горчицы · Задание " + self.incoming)
+            if self.step == 0:
+                self.result.setText("Задание выдано. Выберите «Учебный возврат» для проверки именно этой книги.")
         if self.topic == "results" and self.step == 0:
             self.task.setText(self.task.text() + " Для своего задания Ф2 выберите «Моя заполненная книга».")
 
     def render(self):
         self.table.clear()
-        self.view.setItemText(0, "Квитанция · ДДТ в ризосфере" if (self.saved or {}).get("opened")
+        title = "Квитанция · ДДТ в семенах" if self.incoming else "Квитанция · ДДТ в ризосфере"
+        self.view.setItemText(0, title if (self.saved or {}).get("opened")
                               else "Предпросмотр Ф2")
         if self.topic == "methods":
             rows = [(f[1], f[2], f[8]) for _, f in cards()]
+        elif self.topic == "team" and not self.saved.get("rows"):
+            rows = [(name, f"{i}-{j}", "Ожидается") for i, name in enumerate(VARIANTS.splitlines(), 1)
+                    for j in range(1, 4)]
         elif self.topic == "plan":
             rows = [(name, f"{i}-{j}", "Заполнит лаборатория")
                     for i, name in enumerate(VARIANTS.splitlines(), 1) for j in range(1, 4)]
@@ -234,6 +292,13 @@ class Lesson(Practice):
 
     def undo(self):
         saved = self.saved
+        if self.topic == "team" and self.step >= 6:
+            self.step -= 1
+            for key in ("reply", "reply_hash", "rows", "done"):
+                saved.pop(key, None)
+            saved["status"] = "Предыдущие файлы и подтверждённые записи сохранены."
+            self.refresh()
+            return
         if self.topic == "results" and self.step >= 3:
             self.step -= 1
             if isinstance(self.targets[self.step], QLineEdit):
@@ -286,7 +351,91 @@ class Lesson(Practice):
             self.step += 1
         self.refresh()
 
+    def team_step(self, index):
+        state = self.saved
+        if index == 4:
+            folder = QFileDialog.getExistingDirectory(self, "Папка для учебного обмена")
+            if not folder:
+                return False
+            folder = Path(folder)
+            root = issue(self.data, folder, author="Анна · учебный постановщик").stem
+            with closing(pair.connect(self.data, True)) as db:
+                plan = team.order(db, root)
+                keys = [r[0] for r in exchange.plan_rows(root, plan)]
+                people = team.participants(db)
+            name = "Вера · учебная лаборатория"
+            person = next((uid for uid, who in people.items() if who == name), pair.uuid7())
+            task = team.assign(self.data, root, keys, name, person, self.targets[2].currentText(), folder)
+            card = folder / f"Задание {task.stem}.html"
+            raw = exchange.order_card(self.data, task.stem)
+            with card.open("xb") as stream:
+                stream.write(raw)
+            self.saved = dict(order=task.stem, card=str(card), card_hash=pair.digest(raw),
+                              status=f"Копия А · Вера · Исполнитель · 6 проб. Файл задания · {card}")
+            return True
+
+        uid = state["order"]
+        if index == 6:
+            folder = Path(state["card"]).parent
+            source = example_return(self.partner_db, folder, uid)
+            counts, issues, digest = exchange.check(self.partner_db, source)
+            if issues or counts["Число"] != 6:
+                raise ValueError("Проверьте шесть проб в учебном возврате.")
+            receipt = exchange.receive(self.partner_db, source, expected_digest=digest)
+            raw = transfer.export(self.partner_db, receipt)
+            result = folder / f"Возврат {pair.uuid7()}.html"
+            with result.open("xb") as stream:
+                stream.write(raw)
+            state.update(reply=str(result), reply_hash=pair.digest(raw),
+                         status=f"Копия Б · Учебная книга проверена и принята. Файл возврата · {result}")
+            with closing(pair.connect(self.partner_db, True)) as db:
+                state["rows"] = [[r[1], r[3], r[6]] for r in exchange.receipts(db)[1] if r[-1] == receipt]
+            return True
+
+        returning = index == 7
+        key = "reply" if returning else "card"
+        name, _ = QFileDialog.getOpenFileName(self, "Учебная карточка ODSES", state[key], "HTML ODSES (*.html)")
+        if not name:
+            return False
+        path = Path(name)
+        digest = state[key + "_hash"]
+        if pair.filehash(path) != digest:
+            raise ValueError("Файл изменён или относится к другому шагу. Выберите " + Path(state[key]).name)
+        packet, _, _, facts, rows = transfer.unpack(path.read_bytes())
+        plan = packet["plan"]
+        if packet["order"] != uid or bool(rows) != returning:
+            raise ValueError("Проверьте номер задания и вид пакета.")
+        dialog = QMessageBox(self)
+        dialog.setTextFormat(Qt.PlainText)
+        dialog.setWindowTitle("Проверка HTML ODSES")
+        dialog.setText("Копия А · Возврат" if returning else "Копия Б · Задание")
+        dialog.setInformativeText(
+            f"{plan['project']}\n{plan['author']} → {plan['executor']} · {plan['assignment']['role']}\n"
+            f"{plan['method']} · {plan['unit']}\n{uid}\n" +
+            ("Факт · " + str(facts) + "\n" + ", ".join(r["value"] for r in rows) if rows else
+             "Шесть проб без измерений. Проверьте исполнителя и методику."))
+        dialog.setDetailedText("\n".join(f"{r[1]} · {r[3]} · {r[0]}" for r in exchange.plan_rows(uid, plan)))
+        accept = dialog.addButton("Принять в базу", QMessageBox.AcceptRole)
+        dialog.setDefaultButton(dialog.addButton("Вернуться", QMessageBox.RejectRole))
+        dialog.exec()
+        if dialog.clickedButton() is not accept:
+            return False
+        receipt = transfer.accept(self.data if returning else self.partner_db, path, digest)
+        if returning:
+            with closing(pair.connect(self.data, True)) as db:
+                state["rows"] = [[r[1], r[3], r[6]] for r in exchange.receipts(db)[1] if r[-1] == receipt]
+            state["status"] = f"Копия А · Принято строк: {len(state['rows'])}. Квитанция · {receipt}"
+            state["done"] = True
+        else:
+            state["status"] = "Копия Б · Импортировано задание и шесть проб без результатов. " + uid
+        return True
+
     def action(self, index):
+        if self.topic == "team":
+            if self.saved.get("done"):
+                self.complete()
+                return False
+            return self.team_step(index)
         if self.topic == "results":
             return self.receive_step(index)
         if index == 7:
@@ -329,7 +478,7 @@ class Lesson(Practice):
                     return False
                 path = Path(name)
             else:
-                path = example_return(self.data, training_folder())
+                path = example_return(self.data, self.data.parent, self.incoming)
             state["path"] = str(path)
             state["manual"] = self.targets[0].currentIndex() == 1
         path = Path(state["path"])
@@ -337,6 +486,8 @@ class Lesson(Practice):
             content = path.read_bytes()
             with closing(load_workbook(BytesIO(content), read_only=True)) as book:
                 uid = exchange.order_id(book)
+                if self.incoming and uid != self.incoming:
+                    raise ValueError("Это книга другого задания. Выберите книгу по запросу из Рассвета.")
                 rows = [[str(r[1]), str(r[5]), str(r[3] if r[3] is not None else "")]
                         for r in book[exchange.REACTION].iter_rows(min_row=2, max_row=7, max_col=6, values_only=True)]
             state.update(rows=rows, status="Задание · " + str(uid))

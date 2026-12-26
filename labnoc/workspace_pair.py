@@ -210,6 +210,9 @@ def finish(path):
         recover(db,kmz)
 
 
+EMBEDDED = re.compile(rb'<img\b[^>]*?src="data:image/(png|jpeg|gif|webp|svg\+xml);base64,([^"]+)"', re.I)
+
+
 def sync_embedded(path):
     """Перенести доступные рисунки из принятых автономных карточек в рабочий KMZ."""
     path,kmz=paths(path)
@@ -224,8 +227,7 @@ def sync_embedded(path):
                          "(SELECT 1 FROM pair_origin WHERE origin=html_package.id AND t='@media')")
         for identifier,filename,content in cards:
             stem=re.sub(r"[^a-zA-Z0-9_-]","_",Path(filename).stem)
-            tags=re.finditer(rb'<img\b[^>]*?src="data:image/(png|jpeg|gif|webp|svg\+xml);base64,([^"]+)"',
-                             content,re.I)
+            tags = EMBEDDED.finditer(content)
             for i,tag in enumerate(tags,1):
                 ext=tag[1].decode().lower().replace("svg+xml","svg")
                 data=base64.b64decode(tag[2],validate=True)

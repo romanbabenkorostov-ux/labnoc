@@ -18,6 +18,73 @@ from labnoc.measurement_book import check_file
 
 
 class Cooperation(unittest.TestCase):
+    def test_rassvet_file_picker(self):
+        from labnoc import cooperation_dialog as ui
+        from PySide6.QtWidgets import QPushButton, QLabel, QPlainTextEdit
+        app = QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as tmp, patch("labnoc.desktop.app_folder", return_value=Path(tmp)), \
+                patch("labnoc.sfedu_lessons.training_folder", return_value=Path(tmp)/"fallback"):
+            path = ui.training_catalog()
+            self.assertEqual(path, ui.training_catalog())
+            self.assertEqual(cooperation.read_catalog(path)["contact"], "rostov61@rosah.ru")
+            service = path.with_name("workspace.json")
+            service.write_text("{}", "utf8")
+            with self.assertRaisesRegex(ValueError, "рабочей базе"):
+                cooperation.read_catalog(service)
+            observed = []
+            def choose():
+                picker = app.activeModalWidget()
+                try:
+                    proxy = picker.proxyModel()
+                    model = proxy.sourceModel()
+                    source = model.index(str(path.parent))
+                    names = [proxy.index(i, 0, proxy.mapFromSource(source)).data()
+                             for i in range(proxy.rowCount(proxy.mapFromSource(source)))]
+                    observed.append((Path(picker.selectedFiles()[0]), names))
+                    picker.accept()
+                except Exception:
+                    picker.reject()
+            def browse():
+                dialog = app.activeModalWidget()
+                try:
+                    buttons = {b.text(): b for b in dialog.findChildren(QPushButton)}
+                    QTimer.singleShot(400, choose)
+                    buttons["Выбрать файл коллег…"].click()
+                    observed.append(dialog.findChild(QPlainTextEdit).toPlainText())
+                    observed.append(" ".join(l.text() for l in dialog.findChildren(QLabel)))
+                    buttons["Завершить просмотр"].click()
+                finally:
+                    if dialog.isVisible():
+                        dialog.reject()
+            QTimer.singleShot(0, browse)
+            self.assertTrue(ui.receive(None, training=True), observed)
+            self.assertTrue(observed[0][0].samefile(path))
+            self.assertEqual(observed[0][1], [path.name])
+            self.assertIn("РосАгрохимслужба", observed[1])
+            self.assertIn("ДДТ в семенах", observed[1])
+            self.assertIn(ui.CONTACT, observed[2])
+
+    def test_public_exchange(self):
+        from labnoc.cooperation_dialog import f2_card
+        with TemporaryDirectory() as folder:
+            target = Path(folder) / "public.json"
+            record = dict(f2_card(), results=[123.45], private_note="НИКОМУ")
+            cooperation.export(None, target, records=[record], contact="lab@example.org")
+            data = cooperation.read_catalog(target)
+            self.assertEqual(data["contact"], "lab@example.org")
+            self.assertEqual(data["experiments"], [f2_card()])
+            with self.assertRaises(FileExistsError):
+                cooperation.export(None, target, records=[record])
+            with self.assertRaises(ValueError):
+                cooperation.payload([record], "адрес неизвестен")
+            data["experiments"][0]["results"] = [42]
+            target.write_text(json.dumps(data), "utf8")
+            with self.assertRaises(ValueError):
+                cooperation.read_catalog(target)
+            target.write_text("invalid", "utf8")
+            with self.assertRaises(ValueError):
+                cooperation.read_catalog(target)
+
     def test_completed_design_projection_and_menu(self):
         app = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as tmp:
@@ -57,6 +124,10 @@ class Cooperation(unittest.TestCase):
                 document = json.loads(compiler.call_args.args[0])
             self.assertEqual(document["experiments"], [record])
             self.assertEqual(document["publisher"], cooperation.TITLE)
+            self.assertEqual(document["contact"], cooperation.DEFAULT_CONTACT)
+            with patch("labnoc.cooperation_dialog.receive") as receive:
+                actions["Принять от коллег научную рекламу"].trigger()
+                receive.assert_called_once_with(window)
 
             def fill_request():
                 dialog = app.activeModalWidget()

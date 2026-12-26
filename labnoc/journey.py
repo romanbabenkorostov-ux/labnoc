@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QPushButton, QS
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from . import equipment, odses_dialog, odses_exchange as exchange, odses_profiles as profiles, user_guide
-from . import method_dialog, method_drafts, pilot_records
+from . import method_dialog, method_drafts, pilot_records, menu_help
 
 
 STYLE = """
@@ -102,7 +102,9 @@ def answer(title, detail, topic, run):
     button = QPushButton()
     button.setObjectName("answer")
     button.setAccessibleName(title)
-    button.setAccessibleDescription(detail)
+    example, context = menu_help.CHOICES[title]
+    button.setAccessibleDescription(detail + " " + context + " Пример · " + example)
+    button.setToolTip(menu_help.tip(detail, example, context))
     button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
     button.setMinimumHeight(116)
     row = QHBoxLayout(button)
@@ -153,7 +155,8 @@ def routes(w):
             ("У меня свой вопрос", "Указать показатель и условия. Если данных нет, останется черновик.", search),
             ("На предыдущем опыте", "Выбрать вариант и сравнить его с другими опытами.", open_section(profiles.SECTION)),
             ("Есть сохранённый поиск", "Продолжить работу с запросом или черновиком.", open_section(profiles.HISTORY)),
-            ("Задание уже выдано", "Открыть результаты задания или сохранить план с книгой.", open_section(exchange.ORDERS))]),
+            ("Задание уже выдано", "Открыть результаты задания или сохранить план с книгой.", open_section(exchange.ORDERS)),
+            ("Запрос от коллег", "Открыть карточку, выбрать показатель и взять согласованный запрос в работу.", lambda: w.colleague_file())]),
         "results": ("Где сейчас результаты?", "Для возврата используйте базу, в которой выдали задание.", [
             ("В XLSX или HTML ODSES", "Проверить задание или возврат. Для записи потребуется подтверждение.", lambda: w.check_book(guided=True)),
             ("Уже в базе", "Открыть результаты, записать вывод или сохранить отчёт HTML.", open_section(exchange.RETURNS)),
@@ -202,6 +205,7 @@ class Questions(QScrollArea):
             from .sfedu_practice import ROUTES, launch
             train = QPushButton("Тренажёр Ф2 · " + ROUTES[topic])
             train.setObjectName("primary")
+            train.setToolTip(menu_help.training(topic))
             train.clicked.connect(lambda: self.window.guard(lambda: launch(self.window, topic)))
             intro.addWidget(train, 0, Qt.AlignLeft)
         header.addLayout(intro, 1)

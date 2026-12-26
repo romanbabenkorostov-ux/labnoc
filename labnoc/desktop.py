@@ -9,10 +9,10 @@ from zipfile import BadZipFile
 
 from PySide6.QtCore import QSettings, QThread, Qt
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QProgressDialog, QInputDialog, QFileDialog, QHBoxLayout, QLabel,
-                               QLineEdit, QMenuBar, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
+                               QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget, QStackedWidget)
 
-from labnoc import equipment, equipment_dialog, odses_trace, journey, odses_review
+from labnoc import equipment, equipment_dialog, odses_trace, journey, odses_review, menu_help
 from labnoc import bundled_catalog, user_guide, odses_profiles, odses_exchange, odses_dialog, odses_team_dialog
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
 from labnoc.pilot_records import PRIMARY, SUMMARIES, THRESHOLDS, QUESTIONS, SECTIONS, records, save_book
@@ -45,7 +45,7 @@ class Desktop(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 12, 18, 10)
         layout.setSpacing(10)
-        menu_bar = QMenuBar(self)
+        menu_bar = menu_help.MenuBar(self)
         layout.setMenuBar(menu_bar)
         files = menu_bar.addMenu("Данные")
         field = app_folder() / "field" / "FieldLab.exe"
@@ -61,9 +61,19 @@ class Desktop(QWidget):
         exchange = menu_bar.addMenu("Обмен")
         for label, fn in (("Проверить книгу…", self.check_book), ("Принять XLSX…", self.receive),
                           ("Экспорт научной рекламы в CHM…", self.cooperation_file),
+                          ("Принять от коллег научную рекламу", self.colleague_file),
+                          ("Импорт опыта ODSES…", lambda: self.check_book(guided=True)),
                           ("Диаграммы отчёта 2025 года…", self.publish_charts),
                           ("Запрос другой лаборатории…", self.research_request)):
             exchange.addAction(label).triggered.connect(lambda checked=False, action=fn: self.guard(action))
+        menu_bar.addAction("О программе").triggered.connect(lambda: menu_help.about(self))
+        for action in menu_bar.actions():
+            menu_help.command(action)
+            menu = action.menu()
+            if menu:
+                menu.setToolTipsVisible(True)
+                for entry in menu.actions():
+                    menu_help.command(entry)
         nav = QHBoxLayout()
         layout.addLayout(nav)
         nav.addWidget(journey.text("ПочваКонтроль", "brand"))
@@ -71,11 +81,13 @@ class Desktop(QWidget):
         self.back = QPushButton("← Назад")
         self.back.clicked.connect(self.go_back)
         self.back.setShortcut("Alt+Left")
+        menu_help.command(self.back)
         nav.addWidget(self.back)
         for label, action in (("К задачам", self.home), ("Все разделы", self.workspace),
                               ("Золотой путь и философия программы", lambda: user_guide.show(self))):
             button = QPushButton(label)
             button.clicked.connect(action)
+            menu_help.command(button)
             nav.addWidget(button)
         self.pages = QStackedWidget()
         layout.addWidget(self.pages, 1)
@@ -92,6 +104,7 @@ class Desktop(QWidget):
         self.section = QComboBox()
         self.section.setAccessibleName("Раздел данных")
         self.section.addItems(["Опыты", *SECTIONS, "Принятые результаты"])
+        menu_help.sections(self.section)
         actions.addWidget(self.section, 1)
         self.publish_button = QPushButton("Экспорт HTML")
         self.publish_button.clicked.connect(lambda: self.guard(self.publish))
@@ -137,7 +150,6 @@ class Desktop(QWidget):
         self.conclusion_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.conclusion(self)))
         search_actions.addWidget(self.conclusion_button)
         self.receipt_button = QPushButton("Вся квитанция в JSON-LD…")
-        self.receipt_button.setToolTip("Внутренний обмен. Включает все строки книги и основания решений экспертов.")
         self.receipt_button.hide()
         self.receipt_button.clicked.connect(lambda: self.guard(lambda: odses_dialog.export_receipt(self)))
         search_actions.addWidget(self.receipt_button)
@@ -166,6 +178,12 @@ class Desktop(QWidget):
         self.research_button.clicked.connect(lambda: self.guard(lambda: research_dialog.show(self)))
         scope.addWidget(self.research_button)
         layout.addLayout(scope)
+        for button in self.work.findChildren(QPushButton):
+            menu_help.command(button)
+        menu_help.command(self.pending)
+        self.result_scope.setToolTip(menu_help.tip("Ограничить просмотр одним заданием или книгой.",
+                                                  "Показать только возврат от выбранного исполнителя.",
+                                      "Одно задание может вернуться несколькими книгами. Начните с номера задания, затем выберите файл, если хотите проверить ответ конкретной группы. Фильтр изменяет только состав видимых строк."))
         self.query = QLineEdit()
         self.query.setObjectName("filter")
         self.query.setAccessibleName("Поиск по текущему разделу")
@@ -338,6 +356,8 @@ class Desktop(QWidget):
         self.equipment_button.setText("Добавить прибор…" if section == equipment.REGISTRY else "Оборудование опыта…")
         self.trace_button.setVisible(section in odses_trace.SECTIONS or section == odses_profiles.SECTION)
         self.trace_button.setText("Расчёт класса…" if section == odses_profiles.SECTION else "Связи и источники…")
+        menu_help.command(self.equipment_button)
+        menu_help.command(self.trace_button)
         self.compare_button.setVisible(self.section.currentText() == odses_profiles.SECTION)
         self.review_button.setVisible(section == odses_exchange.RETURNS)
         self.conclusion_button.setVisible(section == odses_exchange.RETURNS)
@@ -363,11 +383,20 @@ class Desktop(QWidget):
                 combo.blockSignals(True)
                 combo.clear()
                 combo.addItem("Все задания и книги")
+                combo.setItemData(0, menu_help.tip("Снять ограничение по заданию.",
+                                                  "Сравнить ответы разных лабораторий.",
+                                      "Используйте общий список, если забыли номер задания. Найдите знакомую пробу и проверьте, к какому плану она относится. Для разбора ответов одного исполнителя затем выберите его книгу."), Qt.ToolTipRole)
                 for order in orders:
                     uid = order[-1]
                     combo.addItem(f"{order[1]} · {order[6]} · {order[0][:10]} · {uid[-8:]}", uid)
+                    combo.setItemData(combo.count()-1, menu_help.tip("Показать возвраты одного задания.",
+                                      "Сверить ответы по показателю «" + str(order[6]) + "».",
+                                      "В списке останутся книги, связанные с этим планом. Сопоставьте шифры поступивших проб со списком выданных. Для проверки одного ответа выберите файл внутри задания."), Qt.ToolTipRole)
                     for digest, name in books.get(uid, {}).items():
                         combo.addItem(f"    Книга · {digest[:10]} · {name}", digest)
+                        combo.setItemData(combo.count()-1, menu_help.tip("Выбрать одну книгу исполнителя.",
+                                          f"Проверить строки файла «{name}».",
+                                      "Используйте, если на одно задание пришло несколько ответов. Проверьте строки выбранного файла, затем вернитесь к заданию, чтобы сопоставить результаты с другими книгами."), Qt.ToolTipRole)
                 combo.setCurrentIndex(max(0, combo.findData(current)))
                 combo.blockSignals(False)
         else:
@@ -619,32 +648,16 @@ class Desktop(QWidget):
         QMessageBox.information(self, title, f"Выпущены 72 точки. Результаты сверки см. в столбце AC книги XLSX.\n{directory}")
 
     def cooperation_file(self):
-        from labnoc import cooperation
+        from labnoc import cooperation, cooperation_dialog
         self.require_db()
-        name,_=QFileDialog.getSaveFileName(self,"Научная реклама для кооперации","cooperation.chm","Справка Windows (*.chm)")
-        if name:
-            path=Path(name).with_suffix(".chm")
-            records = cooperation.profiles(self.path)
-            if records:
-                from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPlainTextEdit
-                dialog = QDialog(self)
-                dialog.setWindowTitle("Проверка научной рекламы перед выпуском")
-                layout = QVBoxLayout(dialog)
-                layout.addWidget(QLabel(f"Проверьте описания и отсутствие результатов. Опытов — {len(records)}."))
-                preview = QPlainTextEdit()
-                preview.setReadOnly(True)
-                preview.setPlainText(cooperation.payload(records).decode("utf8"))
-                layout.addWidget(preview)
-                buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-                buttons.button(QDialogButtonBox.Ok).setText("Подтвердить и выпустить CHM")
-                buttons.accepted.connect(dialog.accept)
-                buttons.rejected.connect(dialog.reject)
-                layout.addWidget(buttons)
-                dialog.resize(850, 600)
-                if dialog.exec() != QDialog.Accepted:
-                    return
-            count = cooperation.export(self.path, path, records=records)
-            self.status.setText(f"Каталог для партнёров · {count} опытов · {path}")
+        records = cooperation.profiles(self.path)
+        path = cooperation_dialog.publish(self, records)
+        if path:
+            self.status.setText(f"Каталог для партнёров · {len(records)} опытов · {path}")
+
+    def colleague_file(self):
+        from labnoc.cooperation_dialog import receive
+        receive(self)
 
     def research_request(self):
         from labnoc.request_dialog import show
@@ -712,25 +725,9 @@ class Desktop(QWidget):
             self.map_file()
 
     def view_picture(self):
-        from zipfile import ZipFile
-        from PySide6.QtGui import QPixmap
+        from labnoc.gallery import Gallery
         self.require_db()
-        with ZipFile(self.path.with_suffix(".kmz")) as z:
-            names=[n for n in z.namelist() if not n.startswith(pairs.PREFIX)
-                   and Path(n).suffix.lower() in (".png",".jpg",".jpeg",".svg",".gif",".webp")]
-            if not names:
-                self.status.setText("В рабочем KMZ пока нет рисунков")
-                return
-            name,ok=QInputDialog.getItem(self,"Рисунки и графики","Файл",names,0,False)
-            if ok:
-                image=QPixmap()
-                if not image.loadFromData(z.read(name)):
-                    raise ValueError("Формат рисунка не поддерживается")
-                from PySide6.QtCore import Qt
-                dialog=QMessageBox(self)
-                dialog.setWindowTitle(name)
-                dialog.setIconPixmap(image.scaled(800,600,Qt.AspectRatioMode.KeepAspectRatio))
-                dialog.exec()
+        Gallery(self.path, self).exec()
 
     def merge_pair(self):
         self.require_db()
@@ -743,19 +740,56 @@ class Desktop(QWidget):
     def versions(self):
         self.require_db()
         rows = pairs.conflicts(self.path)
+        title = "Версии данных и рисунков"
+        help_text = ("Здесь видны расхождения в записях и вложениях. Например, две группы изменили одну запись "
+                     "или добавили разные схемы под одним именем. Программа сохраняет обе редакции. "
+                     "Действующая редакция используется в таблицах или в архиве KMZ.")
         if not rows:
-            self.status.setText("Расхождений между версиями нет")
+            QMessageBox.information(self, title, "Расхождений нет. Выбирать версию не требуется.\n\n" + help_text +
+                                    "\n\nДля просмотра действующих иллюстраций откройте «Данные → Рисунки».")
             return
-        labels = [f"{'✓ ' if active else ''}{t} · {k} · {h[:12]} · {origin}"
+        labels = [f"{'✓ ' if active else ''}{'Вложение' if t == '@media' else t} · {k} · {h[:12]}"
                   for t,k,h,origin,active in rows]
-        label,ok = QInputDialog.getItem(self,"Версии данных и рисунков","Выберите действующую версию",
-                                        labels,0,False)
-        if ok:
-            t,k,h,_,_ = rows[labels.index(label)]
-            detail = pairs.describe(self.path,t,k,h)
-            if QMessageBox.question(self,"Применить версию",detail)==QMessageBox.StandardButton.Yes:
+        picker = QInputDialog(self)
+        picker.setWindowTitle(title)
+        picker.setLabelText(help_text +
+            "\n\n✓ отмечает действующую редакцию. Последние 12 знаков в строке отличают версии. "
+            "Если отметки нет у всей группы, запись не удалось применить.\n"
+            "Выберите строку для просмотра. Изменение потребует отдельного подтверждения.")
+        picker.setComboBoxItems(labels)
+        picker.setOption(QInputDialog.UseListViewForComboBoxItems)
+        picker.setOkButtonText("Просмотреть")
+        picker.setCancelButtonText("Закрыть")
+        picker.findChild(QLabel).setWordWrap(True)
+        picker.resize(740, 460)
+        if picker.exec() and picker.textValue() in labels:
+            t,k,h,origin,active = rows[labels.index(picker.textValue())]
+            detail = pairs.describe(self.path,t,k,h) + "\n\nИсточник · " + origin
+            dialog = QMessageBox(self)
+            dialog.setTextFormat(Qt.PlainText)
+            dialog.setText(detail)
+            if t == "@media":
+                from zipfile import ZipFile
+                from PySide6.QtGui import QPixmap
+                with ZipFile(self.path.with_suffix(".kmz")) as archive:
+                    data = archive.read(pairs.PREFIX + "assets/" + h)
+                if pairs.digest(data) != h:
+                    raise ValueError("Не удалось проверить содержимое вложения")
+                image = QPixmap()
+                if image.loadFromData(data):
+                    dialog.setIconPixmap(image.scaled(320, 260, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            if active:
+                dialog.setWindowTitle("Эта версия уже действует")
+                dialog.exec()
+                return
+            dialog.setWindowTitle("Сделать версию действующей?")
+            dialog.setInformativeText("Применить эту редакцию в рабочей базе? Другие версии останутся доступны.")
+            dialog.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+            dialog.setDefaultButton(QMessageBox.No)
+            if dialog.exec() == QMessageBox.Yes:
                 pairs.choose(self.path,t,k,h)
                 self.refresh()
+                self.status.setText("Выбранная редакция теперь действует. Остальные сохранены в «Версиях».")
 
 
 def app_folder():

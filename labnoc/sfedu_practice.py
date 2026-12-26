@@ -14,6 +14,7 @@ from . import sfedu_analysis as model, sfedu_archive as archive, sfedu_groups as
 from . import workspace_pair as pair
 from .sfedu_dialog import ARCHIVE_NAME, grid, item
 from .sfedu_dec25 import LAYOUT
+from .training_cases import briefing, check_result
 
 SHEET = "микрополевой Батайский полигон"
 TITLE = "Ф2. Горчица и ДДТ, 2026"
@@ -59,9 +60,18 @@ STEPS = [
     ("Фиксация", "Нажмите «Сохранить в учебной копии». Рабочая база не изменится.",
      "Вместе с выборкой сохраняются результаты и связь с гипотезой «Поддерживает». Это описательная оценка.",
      "В рабочей среде потребуется отдельное подтверждение. Можно пропустить запись."),
-    ("Отчёт", "Нажмите «Выгрузить XLSX…». Выберите папку, оставьте имя «Ф2 - горчица.xlsx» и сохраните файл. Нажмите «Открыть книгу» или «Не сейчас». Начните с листа «Итоги» и переходите по ссылкам «Далее →». После просмотра нажмите «Завершить».",
+    ("Отчёт", "Нажмите «Выгрузить XLSX…». Выберите папку, оставьте имя «Ф2 - горчица.xlsx» и сохраните файл. Нажмите «Открыть книгу» или «Не сейчас». Начните с листа «Итоги» и переходите по ссылкам «Далее →». После просмотра вернитесь к тренажёру для выгрузки HTML.",
      "Вверху каждого листа указано, зачем он нужен, где смотреть данные и как использовать результат. На листе «Вывод Ф2» проверьте ограничения.",
      "Выгрузка включает данные ЮФУ. Выберите новое имя файла. «Назад» не удаляет экспортированные файлы."),
+    ("Опыт в HTML", "Нажмите «Выгрузить HTML…». Сохраните «Ф2 - горчица.html». В браузере нажмите «Скачать XLSX».",
+     "В автономный отчёт включены измерения, расчёт, вывод и книга Excel. Передавайте HTML и XLSX только тем, кому разрешён доступ к результатам.",
+     "Чтобы поделиться только возможностями лаборатории, перейдите к научной рекламе."),
+    ("Найти соавторов", "Нажмите «Научная реклама…». Сохраните cooperation.chm. Проверьте контакт, описание и нажмите «Подтвердить и выпустить CHM».",
+     "Предложите коллегам, включая конкурирующие группы, совместное исследование. Карточка описывает возможности лаборатории и задачу без измерений и выводов. Делитесь только проверенной карточкой.",
+     "Для тренировки оставьте https://soil.sfedu.ru/. Для реального обмена укажите согласованный контакт. Можно выбрать JSON."),
+    ("Ответ коллег", "Нажмите «Карточка коллег…» → «Выбрать файл коллег…». Откройте «Рассвет - учебная карточка.json». Если ЮФУ готов выполнить запрос, нажмите «Взять в работу…» → «Создать черновик». Для одного просмотра нажмите «Завершить просмотр».",
+     "Рассвет условно заказывает анализ у ЮФУ. В мастере проверьте участников, метод и семена горчицы. Оставьте 3 делянки и 1 параллель. Нажмите «Выпустить XLSX», выберите папку и перейдите к приёму шести строк.",
+     "Кнопка «Учебный пример коллег · Рассвет» открывает образец сразу. Сверьте адрес rostov61@rosah.ru. Письмо отправлять не нужно."),
 ]
 
 
@@ -83,14 +93,21 @@ def choice(title, *options):
 
 
 ROUTES = {"find": "Найти опыт", "plan": "Спланировать опыт",
-          "results": "Принять результаты", "methods": "Описать методику"}
+          "results": "Принять результаты", "methods": "Описать методику",
+          "xlsx": "11 · Экспорт XLSX", "html": "12 · Экспорт HTML",
+          "ad": "13 · Научная реклама", "partner": "14 · Карточка коллег",
+          "team": "Импорт опыта и роли"}
+START_AT = {"xlsx": 10, "html": 11, "ad": 12, "partner": 13}
 
 
 class Practice(QDialog):
     steps = STEPS
     topic = "find"
 
-    def __init__(self, desktop):
+    def __init__(self, desktop, topic=None):
+        if topic:
+            self.topic = topic
+        self.first = START_AT.get(self.topic, 0)
         super().__init__(desktop)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setWindowTitle("Золотой путь · Ф2 · " + ROUTES[self.topic])
@@ -119,7 +136,10 @@ class Practice(QDialog):
         layout = QVBoxLayout(self)
         top = QHBoxLayout()
         layout.addLayout(top)
+        from . import menu_help
         self.routes = choice(*ROUTES.values())
+        for i, key in enumerate(ROUTES):
+            self.routes.setItemData(i, menu_help.training(key), Qt.ToolTipRole)
         self.routes.setAccessibleName("Маршрут Ф2")
         self.routes.setCurrentText(ROUTES[self.topic])
         self.routes.setMinimumWidth(210)
@@ -159,6 +179,19 @@ class Practice(QDialog):
         self.coach.setWidget(card)
         side = QVBoxLayout(card)
         side.setContentsMargins(17, 15, 17, 15)
+        self.overview = QPushButton("Постановка задачи")
+        self.overview.setCheckable(True)
+        self.overview.setAccessibleName("Показать или скрыть постановку задачи")
+        self.scenario = text_label()
+        self.scenario.setTextFormat(Qt.RichText)
+        self.scenario.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.scenario.setStyleSheet("font: 10pt 'Segoe UI'; color: #173d36; background: #f0f7f4; padding: 8px")
+        self.start_walk = QPushButton("К шагам")
+        self.start_walk.setObjectName("primary")
+        self.start_walk.clicked.connect(lambda: self.overview.setChecked(False))
+        self.overview.toggled.connect(self.toggle_overview)
+        for w in (self.overview, self.scenario, self.start_walk):
+            side.addWidget(w)
         self.count = text_label("", "caption")
         self.progress = QProgressBar()
         self.progress.setRange(0, len(self.steps))
@@ -171,8 +204,10 @@ class Practice(QDialog):
         self.why = text_label()
         self.result = text_label("", "caption")
         self.help = text_label()
+        self.verify_result = text_label()
+        self.verify_result.setTextFormat(Qt.RichText)
         for w in (self.count, self.progress, self.heading, self.task, text_label("Зачем", "caption"),
-                  self.why, self.result, self.help):
+                  self.why, self.result, self.help, self.verify_result):
             side.addWidget(w)
         side.addStretch()
         side.addWidget(self.upcoming)
@@ -236,8 +271,11 @@ class Practice(QDialog):
         self.author.setPlaceholderText("Автор расчёта · Enter")
         self.save = QPushButton("Сохранить расчёт и вывод")
         self.export = QPushButton("Выгрузить XLSX…")
+        self.html = QPushButton("Выгрузить HTML…")
+        self.advert = QPushButton("Научная реклама…")
+        self.partner = QPushButton("Карточка коллег…")
         self.targets = [self.series, self.metrics, self.build, self.compare, self.base, self.delta,
-                        self.answer, self.decision, self.author, self.save, self.export]
+                        self.answer, self.decision, self.author, self.save, self.export, self.html, self.advert, self.partner]
         for i, control in enumerate(self.targets):
             control.setAccessibleName(self.steps[i][0])
         for i, control in enumerate(self.targets[:4]):
@@ -251,10 +289,25 @@ class Practice(QDialog):
         form.addWidget(self.decision, 6, 0, 1, 2)
         form.addWidget(self.author, 7, 0)
         form.addWidget(self.save, 7, 1)
-        form.addWidget(self.export, 8, 0, 1, 2)
+        for i, button in enumerate(self.targets[10:]):
+            form.addWidget(button, 8 + i//2, i%2)
 
     def begin(self):
         self.last_key = "practice/F2-last/" + pair.digest(str(self.path).encode())
+        if self.first:
+            self.environment.setEnabled(False)
+            self.last_key += "/" + self.topic
+        if self.first >= 12:
+            from .cooperation_dialog import f2_card
+            self.key = self.last_key + "/card"
+            self.data = f2_card()
+            self.banner.setText("Публичная карточка Ф2 · Архив измерений и рабочая база не используются.")
+            for control in self.targets[:12]:
+                control.hide()
+            self.view.clear()
+            self.view.addItem("Содержание учебной карточки")
+            self.restore()
+            return
         initial = int(self.settings.value(self.last_key, "demo") == "work")
         if initial:
             self.environment.setCurrentIndex(1)
@@ -319,6 +372,9 @@ class Practice(QDialog):
                              if self.work else "Учебная копия · Прогресс хранится в настройках. Рабочая база не изменяется."))
         self.board.setEnabled(True)
         self.key = "practice/F2-v1/" + data.digest + "/" + (pair.digest(str(path).encode()) if index else "demo")
+        if self.first:
+            self.key += "/" + self.topic
+            self.banner.setText("Быстрый старт · Учебная выборка Ф2 подготовлена. Рабочая база не меняется.")
         self.restore()
 
     def remember(self):
@@ -334,9 +390,9 @@ class Practice(QDialog):
     def restore(self):
         try:
             state = json.loads(self.settings.value(self.key, "{}"))
-            self.step = max(0, min(len(self.steps)-1, int(state.get("step", 0))))
+            self.step = max(self.first, min(len(self.steps)-1, int(state.get("step", self.first))))
             self.saved = state.get("saved")
-            self.history = state.get("history", [])[:self.step]
+            self.history = state.get("history", [1] * self.first)[:self.step]
             self.skipped = state.get("skipped", [])
             fields = iter(state.get("fields", []))
             for w in self.targets:
@@ -346,7 +402,12 @@ class Practice(QDialog):
                     w.setText(next(fields, ""))
             with QSignalBlocker(self.mode):
                 self.mode.setCurrentIndex(state.get("mode", 0))
-            self.view.setCurrentIndex(state.get("view", 0))
+            if self.first in (10, 11) and not state:
+                for i, value in PICKS.items():
+                    self.targets[i].setCurrentText(value)
+                self.delta.setText(f"{self.gain:.2f}".replace(".", ","))
+                self.author.setText("Учебный пример")
+            self.view.setCurrentIndex(state.get("view", 1 if self.first in (10, 11) else 0))
         except (ValueError, TypeError, AttributeError, OverflowError):
             self.settings.remove(self.key)
             self.restore()
@@ -390,6 +451,14 @@ class Practice(QDialog):
         self.shade.raise_()
         self.shade.setVisible(self.mode.currentIndex() == 0)
 
+    def toggle_overview(self, visible):
+        self.scenario.setVisible(visible)
+        self.start_walk.setVisible(visible)
+        self.overview.setText("Скрыть постановку задачи" if visible else "Показать постановку задачи")
+        self.coach.verticalScrollBar().setValue(0)
+        if not visible and self.data is not None:
+            self.targets[self.step].setFocus()
+
     def refresh(self):
         if self.data is None:
             return
@@ -397,6 +466,17 @@ class Practice(QDialog):
         mode = self.mode.currentIndex()
         self.coach.setVisible(mode != 2)
         self.coach.verticalScrollBar().setValue(0)
+        case = self.topic
+        if self.topic == "find" or self.first:
+            case = next((k for k, i in START_AT.items() if i == self.step), self.topic)
+        self.scenario.setText(briefing(case))
+        milestone = (self.topic == "find" and self.step == 9) or case in START_AT or self.step == len(self.steps)-1
+        self.verify_result.setVisible(milestone)
+        self.verify_result.setText(check_result(case) if milestone else "")
+        self.start_walk.setText(f"Перейти к шагу {self.step+1}")
+        with QSignalBlocker(self.overview):
+            self.overview.setChecked(self.step == self.first and mode == 0)
+        self.toggle_overview(self.overview.isChecked())
         self.count.setText(f"ШАГ {self.step+1} ИЗ {len(self.steps)}    /    Ф2")
         self.heading.setText(title)
         self.upcoming.setText("Далее · " + self.steps[self.step+1][0] if self.step+1 < len(self.steps)
@@ -411,14 +491,15 @@ class Practice(QDialog):
         self.why.setText(why)
         self.message.clear()
         self.help.clear()
-        self.back.setEnabled(self.step > 0)
+        self.back.setEnabled(self.step > self.first)
         self.skip.setEnabled(self.step < len(self.steps)-1)
         self.hint.setVisible(mode != 2)
         self.skip.setVisible(mode != 2)
         self.finish.setText("Завершить" if self.step == len(self.steps)-1 else "Завершить досрочно")
         self.configure()
         for i, control in enumerate(self.targets):
-            control.setEnabled(i == self.step or mode != 0)
+            repeat = (self.topic == "find" or self.first) and 10 <= i < self.step
+            control.setEnabled(i >= self.first and (i == self.step or mode != 0 or repeat))
             control.setProperty("active", i == self.step and mode != 2)
             control.style().unpolish(control)
             control.style().polish(control)
@@ -429,13 +510,25 @@ class Practice(QDialog):
         self.remember()
 
     def configure(self):
+        if self.step == 13:
+            self.upcoming.setText("Далее · В списке маршрутов выберите «Импорт опыта и роли».")
+        if self.first >= 12:
+            self.view.setEnabled(False)
+            self.result.setText(self.summary())
+            return
         self.view.setEnabled(self.step >= 4)
         self.save.setToolTip(QUESTION + ". " + self.reason)
         self.result.setText(self.summary())
         self.save.setText("Записать в базу…" if self.work else "Сохранить в учебной копии")
 
     def summary(self):
+        if self.step >= 12:
+            return "Для первого контакта отправляйте только CHM или JSON. Проверьте текст и право публикации."
+        if self.step == 11:
+            return "HTML открывается без сети и содержит те же данные, что и XLSX."
         if self.step == 10:
+            if self.first:
+                return "Готовы 54 исходных значения и расчёт Ф2. Записи в рабочей базе нет."
             if self.saved:
                 return ("Расчёт и гипотеза связаны в рабочей базе." if self.work else
                         "Учебный вывод сохранён до завершения занятия.") + "\n" + self.reason
@@ -459,7 +552,14 @@ class Practice(QDialog):
             return
         self.table.clear()
         page = self.view.currentText()
-        if self.step < 3:
+        if self.first >= 12:
+            from .cooperation_dialog import f2_card
+            card = self.data if self.step == 12 else f2_card(True)
+            self.view.setItemText(0, "Своя карточка" if self.step == 12 else "Пример карточки партнёра")
+            headers = ("Поле", "Сведения без измерений")
+            rows = [("Объект", card["entity"]), ("Среда", card["environment"]),
+                    ("Показатели", ", ".join(card["parameters"])), ("Предложение", card["description"])]
+        elif self.step < 3:
             headers, rows = ("Объект", "Вопрос исследования"), [
                 ("Ризосфера", "Сколько ДДТ осталось у корней?"),
                 ("Делянка", "Как изменился урожай горчицы?"),
@@ -486,13 +586,13 @@ class Practice(QDialog):
             if page == "Все варианты":
                 self.table.setColumnWidth(i, self.table.columnWidth(i) + 6)
         self.table.horizontalScrollBar().setValue(0)
-        if self.step >= 4 and page == "Все варианты":
+        if self.first < 12 and self.step >= 4 and page == "Все варианты":
             for i, row in enumerate(rows):
                 if row[0].startswith("Урожайность" if self.step == 5 else "ДДТ") and row[1] not in ("корни", "надземная часть"):
                     self.table.setCurrentItem(self.table.topLevelItem(i))
 
     def undo(self):
-        if not self.step:
+        if self.step <= self.first:
             return
         self.step -= 1
         view = self.history.pop() if self.history else 0
@@ -502,11 +602,12 @@ class Practice(QDialog):
                 control.setCurrentIndex(0)
             elif isinstance(control, QLineEdit):
                 control.clear()
-        self.view.setCurrentIndex(view)
+        self.view.setCurrentIndex(0 if self.first >= 12 else view)
         had_record = self.saved is not None
-        self.saved = None
+        if self.step < 10:
+            self.saved = None
         self.refresh()
-        if self.work and had_record:
+        if self.work and had_record and self.step < 10:
             self.message.setText("Ранее записанный результат сохранён. Новая запись создаст отдельную версию.")
 
     def skip_step(self):
@@ -531,6 +632,9 @@ class Practice(QDialog):
         self.desktop.guard(lambda: self.perform(index))
 
     def perform(self, index):
+        if index >= 10:
+            self.share(index)
+            return
         if index != self.step and self.mode.currentIndex() == 0:
             return
         if index in self.expected() and self.targets[index].currentIndex() != self.expected()[index]:
@@ -548,12 +652,6 @@ class Practice(QDialog):
             return
         if index == 8 and not self.author.text().strip():
             self.message.setText(self.task.text())
-            return
-        if index == 10:
-            if self.step < 4:
-                self.message.setText("Сначала соберите выборку и сравните варианты.")
-            else:
-                self.export_book()
             return
         if index in (2, 3) and (self.series.currentText() != SHEET or self.metrics.currentText() != PICKS[1]):
             self.message.setText("Для примера нужны микрополевой опыт Батайского полигона и три показателя.")
@@ -602,12 +700,49 @@ class Practice(QDialog):
                           "hypothesis": QUESTION, "relation": "Поддерживает", "reason": self.reason}
         return True
 
-    def export_book(self):
+    def share(self, index):
+        from . import cooperation_dialog as partner
+        if index > self.step:
+            self.message.setText(self.task.text())
+            return
+        try:
+            if index < 12:
+                path = self.export_book(html=index == 11)
+            elif index == 12:
+                path = partner.publish(self, [partner.f2_card()])
+            else:
+                outcome = partner.receive(self, training=True)
+                if isinstance(outcome, str):
+                    from .sfedu_lessons import Lesson
+                    lesson = Lesson(self.desktop, "results", incoming=outcome)
+                    lesson.show()
+                    lesson.raise_()
+                    lesson.activateWindow()
+                    self.close()
+                elif outcome:
+                    self.message.setText("Просмотр завершён. Для постановки опыта откройте карточку и нажмите «Взять в работу…».")
+                return
+        except (OSError, ValueError) as exc:
+            self.message.setText(str(exc))
+            return
+        if not path:
+            return
+        if index == self.step:
+            self.history.append(self.view.currentIndex())
+            self.step += 1
+            self.refresh()
+        self.message.setText("Сохранено · " + str(path))
+        if index < 12:
+            self.offer_open(path, "В браузере нажмите «Скачать XLSX». В файле есть результаты опыта." if index == 11
+                            else "Начните с листа «Итоги». Ссылки «Далее →» ведут к следующим листам.")
+
+    def export_book(self, html=False):
+        suffix = ".html" if html else ".xlsx"
         name, _ = QFileDialog.getSaveFileName(self, "Данные ЮФУ для внутренней работы",
-                                               "Ф2 - горчица.xlsx", "Excel (*.xlsx)")
+                                               "Ф2 - горчица" + suffix, "HTML (*.html)" if html else "Excel (*.xlsx)")
         if not name:
             return
-        path = Path(name if name.lower().endswith(".xlsx") else name+".xlsx")
+        path = Path(name if name.lower().endswith(suffix) else name+suffix)
         if self.work and self.saved:
             with closing(pair.connect(self.path, True)) as db:
                 node = model.graph(db, self.data.digest)[0][self.saved]
@@ -626,30 +761,30 @@ class Practice(QDialog):
             model.export(path, self.data.digest, node,
                          [*pages, ("Вывод Ф2", ("Раздел", "Текст"), notes)], guided=True)
         except FileExistsError:
-            self.message.setText("Файл уже существует. Нажмите «Выгрузить XLSX…» и выберите новое имя.")
+            self.message.setText("Файл уже существует. Выберите новое имя.")
             return
-        self.message.setText("Сохранено · " + str(path))
-        self.offer_open(path, "Начните с листа «Итоги». Ссылки «Далее →» ведут к следующим листам.")
+        return path
 
     def offer_open(self, path, details):
         prompt = QMessageBox(self)
-        prompt.setWindowTitle("Книга Ф2 сохранена")
+        html = path.suffix.lower() == ".html"
+        prompt.setWindowTitle("Отчёт Ф2 сохранён" if html else "Книга Ф2 сохранена")
         prompt.setTextFormat(Qt.PlainText)
-        prompt.setText(f"Открыть книгу?\n{path}")
+        prompt.setText(f"Открыть файл?\n{path}")
         prompt.setInformativeText(details)
         prompt.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-        prompt.button(QMessageBox.Yes).setText("Открыть книгу")
+        prompt.button(QMessageBox.Yes).setText("Открыть HTML" if html else "Открыть книгу")
         prompt.button(QMessageBox.No).setText("Не сейчас")
         prompt.setDefaultButton(QMessageBox.Yes)
         if prompt.exec() == QMessageBox.Yes and not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve()))):
-            self.message.setText(f"Книга сохранена. Откройте её вручную в программе для XLSX · {path}")
+            self.message.setText(f"Файл сохранён. Откройте его вручную · {path}")
 
 
 def launch(desktop, topic="find"):
     window = next((w for w in desktop.findChildren(Practice) if w.topic == topic and w.isVisible()), None)
     if window is None:
-        if topic == "find":
-            window = Practice(desktop)
+        if topic == "find" or topic in START_AT:
+            window = Practice(desktop, topic)
         else:
             from .sfedu_lessons import Lesson
             window = Lesson(desktop, topic)
