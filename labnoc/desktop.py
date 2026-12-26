@@ -63,6 +63,9 @@ class Desktop(QWidget):
                           ("Экспорт научной рекламы в CHM…", self.cooperation_file),
                           ("Принять от коллег научную рекламу", self.colleague_file),
                           ("Импорт опыта ODSES…", lambda: self.check_book(guided=True)),
+                          ("Подготовить материалы для ИИ…", lambda: self.cooperation_ai("packet")),
+                          ("Сопоставить предложения лабораторий…", lambda: self.cooperation_ai("compare")),
+                          ("Импортировать предложения ИИ…", lambda: self.cooperation_ai("import")),
                           ("Диаграммы отчёта 2025 года…", self.publish_charts),
                           ("Запрос другой лаборатории…", self.research_request)):
             exchange.addAction(label).triggered.connect(lambda checked=False, action=fn: self.guard(action))
@@ -78,6 +81,11 @@ class Desktop(QWidget):
         layout.addLayout(nav)
         nav.addWidget(journey.text("ПочваКонтроль", "brand"))
         nav.addStretch()
+        self.first = QPushButton("На первый экран")
+        self.first.setShortcut("Alt+Home")
+        self.first.setToolTip("Открыть начало программы и список этапов полного учебного маршрута Ф2.")
+        self.first.clicked.connect(self.first_screen)
+        nav.addWidget(self.first)
         self.back = QPushButton("← Назад")
         self.back.clicked.connect(self.go_back)
         self.back.setShortcut("Alt+Left")
@@ -209,7 +217,30 @@ class Desktop(QWidget):
         self.result_scope.currentIndexChanged.connect(self.filter)
         self.pending.toggled.connect(self.filter)
 
+        from labnoc.course import Start
+        self.start = Start(self)
+        self.pages.addWidget(self.start)
+        self.first_screen()
+
+    def show_startup_page(self):
+        if self.start.tasks_first.isChecked():
+            self.home()
+
+    def first_screen(self):
+        self.start.redraw()
+        self.pages.setCurrentWidget(self.start)
+        self.start.verticalScrollBar().setValue(0)
+        self.back.hide()
+        self.first.hide()
+        self.start.run.setFocus()
+        self.home_status()
+
+    def course_start(self):
+        self.first_screen()
+        self.guard(self.start.begin)
+
     def home(self):
+        self.first.show()
         self.pages.setCurrentWidget(self.questions)
         self.questions.show_topic("home")
         self.home_status()
@@ -223,6 +254,8 @@ class Desktop(QWidget):
             self.pages.setCurrentWidget(self.questions)
             self.questions.show_topic(self.questions.topic)
             self.home_status()
+        elif self.questions.topic == "home":
+            self.first_screen()
         elif self.questions.topic == "archive":
             self.questions.show_topic("find")
         else:
@@ -231,6 +264,7 @@ class Desktop(QWidget):
     def workspace(self):
         if self.pages.currentWidget() == self.questions and self.path:
             self.status.setText(f"Строк в выборке — {len(self.visible)}")
+        self.first.show()
         self.pages.setCurrentWidget(self.work)
         self.back.show()
         self.query.setFocus()
@@ -279,7 +313,7 @@ class Desktop(QWidget):
         self.path = pairs.adopt(path)
         self.reset_scope()
         self.refresh()
-        if self.pages.currentWidget() == self.questions:
+        if self.pages.currentWidget() != self.work:
             self.home_status()
         self.settings.setValue("database", str(self.path.resolve()))
         self.settings.setValue("installation", str(app_folder().resolve()))
@@ -653,7 +687,11 @@ class Desktop(QWidget):
         records = cooperation.profiles(self.path)
         path = cooperation_dialog.publish(self, records)
         if path:
-            self.status.setText(f"Каталог для партнёров · {len(records)} опытов · {path}")
+            self.status.setText(f"Карточек · {len(records) or 1} · {path} · Для чата · {path.with_suffix('.ai.md').name}")
+
+    def cooperation_ai(self, mode):
+        from labnoc.cooperation_ai_dialog import show
+        show(self, mode)
 
     def colleague_file(self):
         from labnoc.cooperation_dialog import receive
@@ -864,6 +902,7 @@ def main():
         else:
             window.open_database(initialize())
     window.guard(startup)
+    window.show_startup_page()
     window.show()
     sys.exit(app.exec())
 

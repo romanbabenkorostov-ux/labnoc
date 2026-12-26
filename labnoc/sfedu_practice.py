@@ -66,9 +66,9 @@ STEPS = [
     ("Опыт в HTML", "Нажмите «Выгрузить HTML…». Сохраните «Ф2 - горчица.html». В браузере нажмите «Скачать XLSX».",
      "В автономный отчёт включены измерения, расчёт, вывод и книга Excel. Передавайте HTML и XLSX только тем, кому разрешён доступ к результатам.",
      "Чтобы поделиться только возможностями лаборатории, перейдите к научной рекламе."),
-    ("Найти соавторов", "Нажмите «Научная реклама…». Сохраните cooperation.chm. Проверьте контакт, описание и нажмите «Подтвердить и выпустить CHM».",
+    ("Найти соавторов", "Нажмите «Научная реклама…». Сохраните cooperation.chm. Оставьте оборудование выключенным. Проверьте контакт. Нажмите «Подтвердить и выпустить CHM», проверьте карточку и подтвердите ещё раз.",
      "Предложите коллегам, включая конкурирующие группы, совместное исследование. Карточка описывает возможности лаборатории и задачу без измерений и выводов. Делитесь только проверенной карточкой.",
-     "Для тренировки оставьте https://soil.sfedu.ru/. Для реального обмена укажите согласованный контакт. Можно выбрать JSON."),
+     "Для тренировки оставьте https://soil.sfedu.ru/. Для реального обмена укажите согласованный контакт. Можно выбрать JSON. Для чата используйте соседний .ai.md с готовым заданием."),
     ("Ответ коллег", "Нажмите «Карточка коллег…» → «Выбрать файл коллег…». Откройте «Рассвет - учебная карточка.json». Если ЮФУ готов выполнить запрос, нажмите «Взять в работу…» → «Создать черновик». Для одного просмотра нажмите «Завершить просмотр».",
      "Рассвет условно заказывает анализ у ЮФУ. В мастере проверьте участников, метод и семена горчицы. Оставьте 3 делянки и 1 параллель. Нажмите «Выпустить XLSX», выберите папку и перейдите к приёму шести строк.",
      "Кнопка «Учебный пример коллег · Рассвет» открывает образец сразу. Сверьте адрес rostov61@rosah.ru. Письмо отправлять не нужно."),
@@ -104,7 +104,7 @@ class Practice(QDialog):
     steps = STEPS
     topic = "find"
 
-    def __init__(self, desktop, topic=None):
+    def __init__(self, desktop, topic=None, *, course=None):
         if topic:
             self.topic = topic
         self.first = START_AT.get(self.topic, 0)
@@ -113,7 +113,8 @@ class Practice(QDialog):
         self.setWindowTitle("Золотой путь · Ф2 · " + ROUTES[self.topic])
         self.resize(1160, 715)
         self.desktop = desktop
-        self.settings = desktop.settings
+        self.course = course
+        self.settings = course.settings if course else desktop.settings
         self.path = desktop.path
         self.data = None
         self.saved = None
@@ -152,7 +153,7 @@ class Practice(QDialog):
             box.setMinimumWidth(178)
             top.addWidget(box)
         self.restart = QPushButton("Сначала")
-        self.leave = QPushButton("Закрыть")
+        self.leave = QPushButton("На первый экран")
         top.addWidget(self.restart)
         top.addWidget(self.leave)
         self.banner = text_label()
@@ -228,7 +229,7 @@ class Practice(QDialog):
         self.board.installEventFilter(self)
         self.view.currentIndexChanged.connect(self.render)
         self.back.clicked.connect(self.undo)
-        self.leave.clicked.connect(self.close)
+        self.leave.clicked.connect(self.return_first)
         self.finish.clicked.connect(self.complete)
         self.hint.clicked.connect(lambda: self.help.setText(self.steps[self.step][3]))
         self.skip.clicked.connect(self.skip_step)
@@ -239,7 +240,17 @@ class Practice(QDialog):
             signal = (control.activated if isinstance(control, QComboBox) else
                       control.returnPressed if isinstance(control, QLineEdit) else control.clicked)
             signal.connect(lambda *_, i=index: self.attempt(i))
+        if course:
+            self.routes.setEnabled(False)
+            self.environment.setEnabled(False)
+            self.mode.setEnabled(False)
+            self.setWindowTitle(f"Полный маршрут Ф2 · этап {course.index + 1} · {ROUTES[self.topic]}")
         self.begin()
+
+    def return_first(self):
+        self.close()
+        if hasattr(self.desktop, "first_screen"):
+            self.desktop.first_screen()
 
     def navigate(self, index):
         topic = list(ROUTES)[index]
@@ -308,7 +319,7 @@ class Practice(QDialog):
             self.view.addItem("Содержание учебной карточки")
             self.restore()
             return
-        initial = int(self.settings.value(self.last_key, "demo") == "work")
+        initial = 0 if self.course else int(self.settings.value(self.last_key, "demo") == "work")
         if initial:
             self.environment.setCurrentIndex(1)
         if self.data is None:
@@ -427,10 +438,27 @@ class Practice(QDialog):
         super().done(code)
 
     def complete(self):
+        if self.course:
+            if not self.course_ready():
+                self.return_first()
+                return
+            self.accept()
+            self.course.advance()
+            return
         if self.data is not None:
             self.settings.remove(self.key)
             self.settings.remove(self.last_key)
         self.accept()
+
+    def course_ready(self):
+        if not self.course or self.step != len(self.steps)-1:
+            return False
+        state = self.saved or {}
+        if self.topic == "results":
+            return bool(state.get("opened") and len(state.get("rows", [])) == 6)
+        if self.topic == "team":
+            return bool(state.get("done") and len(state.get("rows", [])) == 6)
+        return self.topic in ("methods", "plan") and bool(state.get("status"))
 
     def eventFilter(self, obj, event):
         if obj is self.board and event.type() in (QEvent.Show, QEvent.Resize, QEvent.LayoutRequest):
@@ -497,8 +525,22 @@ class Practice(QDialog):
         self.skip.setVisible(mode != 2)
         self.finish.setText("Завершить" if self.step == len(self.steps)-1 else "Завершить досрочно")
         self.configure()
+        if self.course:
+            self.skip.hide()
+            self.finish.setText("Зачесть этап и продолжить" if self.course_ready() else "Пауза и выход")
+            self.upcoming.setText("Этап выполнен. Нажмите «Зачесть этап и продолжить»." if self.course_ready()
+                                  else "Продолжайте по подсказке. Выход сохранит текущий шаг.")
+            if self.topic == "find" and self.step == 12:
+                self.task.setText("Нажмите «Научная реклама…». Сохраните cooperation.json в учебной папке. "
+                                  "Оставьте оборудование выключенным. Проверьте контакт, нажмите "
+                                  "«Подтвердить и выпустить JSON», проверьте карточку и подтвердите ещё раз.")
+            if self.topic == "find" and self.step == 13:
+                self.task.setText("«Карточка коллег…» → «Учебный пример коллег · Рассвет» → «Взять в работу…» → "
+                                  "«Создать черновик». Трижды нажмите «Далее →», затем «Выпустить XLSX».")
+            if self.topic == "results" and self.step == 0:
+                self.task.setText("В списке «Источник» выберите «Учебный возврат». Используем выданное в этом курсе задание.")
         for i, control in enumerate(self.targets):
-            repeat = (self.topic == "find" or self.first) and 10 <= i < self.step
+            repeat = not self.course and (self.topic == "find" or self.first) and 10 <= i < self.step
             control.setEnabled(i >= self.first and (i == self.step or mode != 0 or repeat))
             control.setProperty("active", i == self.step and mode != 2)
             control.style().unpolish(control)
@@ -714,11 +756,19 @@ class Practice(QDialog):
                 outcome = partner.receive(self, training=True)
                 if isinstance(outcome, str):
                     from .sfedu_lessons import Lesson
+                    if self.course:
+                        self.settings.setValue("incoming", outcome)
+                        self.settings.sync()
+                        self.accept()
+                        self.course.advance()
+                        return
                     lesson = Lesson(self.desktop, "results", incoming=outcome)
                     lesson.show()
                     lesson.raise_()
                     lesson.activateWindow()
                     self.close()
+                elif outcome and self.course:
+                    self.message.setText("Просмотр не завершает этап. Возьмите запрос в работу и выпустите учебное задание.")
                 elif outcome:
                     self.message.setText("Просмотр завершён. Для постановки опыта откройте карточку и нажмите «Взять в работу…».")
                 return
@@ -781,7 +831,7 @@ class Practice(QDialog):
 
 
 def launch(desktop, topic="find"):
-    window = next((w for w in desktop.findChildren(Practice) if w.topic == topic and w.isVisible()), None)
+    window = next((w for w in desktop.findChildren(Practice) if not w.course and w.topic == topic and w.isVisible()), None)
     if window is None:
         if topic == "find" or topic in START_AT:
             window = Practice(desktop, topic)

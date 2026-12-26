@@ -15,6 +15,39 @@ from labnoc.workspace_pair import discover
 
 
 class ExperimentWindow(unittest.TestCase):
+    def test_startup_preference(self):
+        app = QApplication.instance() or QApplication(sys.argv[:1])
+        with TemporaryDirectory() as tmp:
+            def launch():
+                prefs = QSettings(str(Path(tmp)/"preferences.ini"), QSettings.IniFormat)
+                with patch("labnoc.desktop.QSettings", return_value=prefs):
+                    window = Desktop()
+                window.show_startup_page()
+                window.show()
+                app.processEvents()
+                return window
+
+            window = launch()
+            self.assertIs(window.pages.currentWidget(), window.start)
+            window.settings.setValue("course/stage", 2)
+            window.start.tasks_first.click()
+            self.assertIs(window.pages.currentWidget(), window.start)
+            window.close()
+            window = launch()
+            self.assertIs(window.pages.currentWidget(), window.questions)
+            self.assertTrue(window.first.isVisible())
+            window.first.click()
+            self.assertIs(window.pages.currentWidget(), window.start)
+            self.assertEqual(window.start.index, 2)
+            self.assertTrue(window.start.tasks_first.isChecked())
+            window.start.tasks_first.click()
+            window.close()
+            window = launch()
+            self.assertIs(window.pages.currentWidget(), window.start)
+            self.assertFalse(window.start.tasks_first.isChecked())
+            self.assertEqual(window.start.index, 2)
+            window.close()
+
     def test_center_and_guide(self):
         app = QApplication.instance() or QApplication(sys.argv[:1])
         window = Desktop()
@@ -72,6 +105,8 @@ class ExperimentWindow(unittest.TestCase):
         window.show()
         window.activateWindow()
         QTest.qWait(120)
+        self.assertIs(window.pages.currentWidget(), window.start)
+        window.start.tasks.click()
         for index, name in enumerate(("find", "plan", "results", "methods")):
             button = window.questions.widget().findChildren(QPushButton)[index]
             button.setFocus()

@@ -196,7 +196,7 @@ def export_cards(path):
 
 
 class Lesson(Practice):
-    def __init__(self, desktop, topic, *, incoming=None):
+    def __init__(self, desktop, topic, *, incoming=None, course=None):
         self.incoming = incoming
         self.topic = topic
         self.lesson = LESSONS[topic]
@@ -204,7 +204,7 @@ class Lesson(Practice):
             self.lesson = list(self.lesson)
             self.lesson[0] = self.lesson[0]._replace(why="ЮФУ выполняет учебный запрос из Рассвета. Получите шесть условных значений ДДТ в семенах горчицы для выданного задания.")
         self.steps = [s[:4] for s in self.lesson]
-        super().__init__(desktop)
+        super().__init__(desktop, course=course)
 
     def build_board(self, form):
         self.targets = []
@@ -230,13 +230,14 @@ class Lesson(Practice):
     def begin(self):
         self.environment.setEnabled(False)
         self.environment.setItemText(0, "Учебная база Ф2")
+        folder = self.course.folder if self.course else training_folder()
         if self.incoming:
-            self.data = pair.discover(training_folder() / "incoming")
+            self.data = pair.discover(folder / "incoming")
         elif self.topic == "team":
-            self.data = pair.discover(training_folder() / "office")
-            self.partner_db = pair.discover(training_folder() / "performer")
+            self.data = pair.discover(folder / "office")
+            self.partner_db = pair.discover(folder / "performer")
         else:
-            self.data = pair.discover(training_folder())
+            self.data = pair.discover(folder)
         self.key = "practice/F2-extra-v1/" + self.topic
         if self.incoming:
             self.key += "/" + self.incoming
@@ -330,6 +331,10 @@ class Lesson(Practice):
             self.message.setText("Подставлен учебный ответ · " + spec.answer)
 
     def perform(self, index):
+        if self.course and self.topic == "results" and index == 0 and self.targets[0].currentIndex() == 1:
+            self.targets[0].setCurrentIndex(0)
+            self.message.setText("Для полного курса выберите «Учебный возврат».")
+            return
         if index != self.step:
             self.restore()
             self.message.setText("Для изменения ответа нажмите «Назад». " + self.task.text())
@@ -439,6 +444,9 @@ class Lesson(Practice):
         if self.topic == "results":
             return self.receive_step(index)
         if index == 7:
+            if self.course:
+                self.complete()
+                return False
             self.navigate(list(ROUTES).index("results" if self.topic == "plan" else "plan"))
             return False
         if self.topic == "plan":
@@ -446,10 +454,12 @@ class Lesson(Practice):
             if not folder:
                 return False
             path = issue(self.data, Path(folder))
+            if self.course:
+                self.settings.setValue("plan_order", path.stem)
             details = "Сохраните копию для заполнения. Укажите факт в C2 листа «Среда-окружение» и числа в D2-D7 листа «Реакция-эффекты»."
             self.settings.remove("practice/F2-extra-v1/results")
             for page in self.desktop.findChildren(Lesson):
-                if page.topic == "results" and page.isVisible():
+                if page.course is self.course and page.topic == "results" and page.isVisible():
                     page.reset()
                     page.message.setText("Выдано новое задание Ф2. Выберите источник возврата.")
         elif index == 5:
@@ -478,7 +488,8 @@ class Lesson(Practice):
                     return False
                 path = Path(name)
             else:
-                path = example_return(self.data, self.data.parent, self.incoming)
+                order = self.incoming or (self.settings.value("plan_order") if self.course else None)
+                path = example_return(self.data, self.data.parent, order)
             state["path"] = str(path)
             state["manual"] = self.targets[0].currentIndex() == 1
         path = Path(state["path"])
