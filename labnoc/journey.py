@@ -237,4 +237,4 @@ class Questions(QScrollArea):
         if active:
             self.window.activateWindow()
         grid.itemAt(0).widget().setFocus()
-        self.window.back.setVisible(topic != "home")
+        self.window.back.show()

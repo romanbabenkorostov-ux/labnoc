@@ -118,9 +118,11 @@ class Cooperation(unittest.TestCase):
             request = actions["Запрос другой лаборатории…"]
             output = root / "public.chm"
             with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")), \
-                 patch.object(cooperation, "compile_catalog") as compiler:
+                 patch.object(cooperation, "compile_catalog") as compiler, \
+                 patch("labnoc.cooperation_dialog.offer_folder") as offer:
                 QTimer.singleShot(0, lambda: app.activeModalWidget().accept())
                 export.trigger()
+                offer.assert_called_once_with(window, output)
                 document = json.loads(compiler.call_args.args[0])
             self.assertEqual(document["experiments"], [record])
             self.assertEqual(document["publisher"], cooperation.TITLE)

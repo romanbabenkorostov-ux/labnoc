@@ -377,6 +377,8 @@ def run(window, directory, restart):
         demo.mkdir()
         check_demo(window, demo)
         window.open_database(db)
+        assert window.pages.currentWidget() == window.start
+        window.start.tasks.click()
         check_methods(window, demo)
         check_journey(window, demo)
         window.section.setCurrentText(SECTIONS[0])
