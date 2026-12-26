@@ -1,0 +1,32 @@
+{
+  "case-report-2025-section-21.html": {
+    "id": [
+      "urn:sha256:19c738c47e3f1439c9174ec3c240af2c59b84f6224360953aa2ce99f1cec9273",
+      "urn:sha256:7f922d0b19e74120ff076aaefe342e53426662dea8fb27c65b1a11175e64da3c"
+    ],
+    "lab:htmlSha256": [
+      "9c8ad8a1e22dbd0e14de37369274699fd07222c7c34208d7ffc6e1a9ffb4aa47",
+      "e8d989e0e5288b69f76f9151aa8891977d2e54536af433f1838c05379b70d8a3"
+    ]
+  },
+  "case-report-2025-sections-22-24.html": {
+    "id": [
+      "urn:sha256:e9bc716599c40c2e56e736ffd46f781986cb96208fdd0f8dd983c0a250f3274f",
+      "urn:sha256:de5753faa773f571d166c417fbf8809fc8d21b1af6f8c8bf475c812ed2775bcb"
+    ],
+    "lab:htmlSha256": [
+      "a7ebda811912a5efb6cc9f79c84d03c116703d4dd4ecf2d3f90c26bc40c13c37",
+      "01d345a03b07cbbad8e039640736181b929919866855124cb0fb6fb31404c059"
+    ]
+  },
+  "case-report-2025-charts-23.html": {
+    "id": [
+      "urn:sha256:e35c59da981c2e113814ee4f1daa6fa10927c9a300dc5708c758b7235c0b392a",
+      "urn:sha256:17ae97ce26f3d2e8730a280ba7ba473881152d899c6900e69aee3b660226db5c"
+    ],
+    "lab:htmlSha256": [
+      "59509c6992d2c6294bc608f8bc4859da7796594e69dc114de79c1fa339ea4ee5",
+      "666a66be217e7402d18ffa674d3a2bbd7a76505cfb25b5bf7144c7884e396865"
+    ]
+  }
+}

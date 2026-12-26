@@ -1,74 +1,6 @@
 {
   "package": [
     {
-      "name": "runtime-data.7z.001",
-      "sha256": "6c1ca75ddd9fe8eda8286d2acb0b10494f27247f210b5b02592dda98d27fbae7"
-    },
-    {
-      "name": "runtime-data.7z.002",
-      "sha256": "c59df569b695659c6998f10346615581be8ab58023e804ee587653e4d0d98479"
-    },
-    {
-      "name": "runtime-data.7z.003",
-      "sha256": "707552e16147e95c4a25bb2a180a627ef52f93d96e5459adc7f5687142dd5678"
-    },
-    {
-      "name": "runtime-data.7z.004",
-      "sha256": "341b6b4861697ab6c414c7b6ad9496525ec2fa5458c2abeb62e4ed4dd23e32da"
-    },
-    {
-      "name": "runtime-data.7z.005",
-      "sha256": "48a55ed956972a694947b50ea4fe221627648e792fce305c6f428bb83108f0c4"
-    },
-    {
-      "name": "runtime-data.7z.006",
-      "sha256": "7f00095cc668aa3e561f5739a7da7e25da56361ce3cb5af5217a9b3fb8b5d368"
-    },
-    {
-      "name": "runtime-data.7z.007",
-      "sha256": "2ecfb82e49a4e055dfe0af7092863129af6a8a39813dd5ad704d475485394a76"
-    },
-    {
-      "name": "runtime-data.7z.008",
-      "sha256": "27629983cf4272b0e9e1a4d81d1891fe1c9fe51b06f756face2f3ca7884001d3"
-    },
-    {
-      "name": "runtime-data.7z.009",
-      "sha256": "63bf62d08102bacf9610e6d35322d6b559a1f7d7f3363fc723aaf92995e14a3a"
-    },
-    {
-      "name": "runtime-data.7z.010",
-      "sha256": "aea96b6208091a428391930580e4420eed0e55e58e477c198cc8da0de1cf20b6"
-    },
-    {
-      "name": "runtime-data.7z.011",
-      "sha256": "9fb94192a59ea425e432928e6534ac0983cbbb50f50bad787d691324e92eb65d"
-    },
-    {
-      "name": "runtime-data.7z.012",
-      "sha256": "149c7d92a2e7dd98de65fd4b5dc3a3bdf1cad171adae22aceebd774cc89be9dc"
-    },
-    {
-      "name": "runtime-data.7z.013",
-      "sha256": "e214535d47e3c38acd084fa3616ece884256ed56553dab5f7a39d1ab0fce8761"
-    },
-    {
-      "name": "runtime-data.7z.014",
-      "sha256": "e16d575af58da37aea02fb6e3ba11fc33d9161ee55a88bcb8e7f3836350f4b5a"
-    },
-    {
-      "name": "runtime-data.7z.015",
-      "sha256": "02263e4be2b74ae8eb52bbfee6aa30d31ac817d4ae7dbcad523594cada22f7bc"
-    },
-    {
-      "name": "runtime-data.7z.016",
-      "sha256": "e6dd1cc502afd8678c1f64de92d31c2d425bac82d10c48ffd3010a56eeeb06a1"
-    },
-    {
-      "name": "runtime-data.7z.017",
-      "sha256": "3d75e65b42e466eb3292fdc26eaa163a8e097b16ed583cf5b44e965dedc55b8d"
-    },
-    {
       "name": "SFEDU/SFEDU-2026-12-25-reports.sqlite",
       "sha256": "7a01e73812b931207ffc54e868532bc3b4889a7a228455fb2be3ffde0c3804b0"
     },
@@ -79,6 +11,42 @@
     {
       "name": "soilcontrol.exe",
       "sha256": "17b4574e1d3a2f770d316923994b2b8d70c6773d54a1a237a4f25fd1017c4ed8"
+    },
+    {
+      "name": "odses41-cards.json",
+      "sha256": "8adca645d1a719aafdac7a2986eb606e7508cd8ec6abf8ac6a9660f032f85251"
+    },
+    {
+      "name": "odses41-uuid.csv",
+      "sha256": "ec3ab4be9fca03864487c2e94bacd91e09f222b15e3e30978a3d550c71dfde5b"
+    },
+    {
+      "name": "runtime-data.7z.001",
+      "sha256": "85a4531445611d91af11f5c32c933176827809623a8eca5e15f8f29886941d35"
+    },
+    {
+      "name": "runtime-data.7z.002",
+      "sha256": "afcdce070509a7566d599ed39f987d39bf1f10723232eb5e176df7c5bbb53b16"
+    },
+    {
+      "name": "runtime-data.7z.003",
+      "sha256": "a490b1d7ce5eb185b51635bdc8ded1d1968db28e478ae500ed0e7f3ec6dd7fcb"
+    },
+    {
+      "name": "runtime-data.7z.004",
+      "sha256": "77f4643305f1cb36f4874b85652b00f5b864d9e4775836c92506d00fde13c347"
+    },
+    {
+      "name": "runtime-data.7z.005",
+      "sha256": "868b933ee057812c19d7aa1ff037961b016bfc07dea7f1621a475ec1d78506ed"
+    },
+    {
+      "name": "runtime-data.7z.006",
+      "sha256": "13d10231f051130a23431e1639282e1734cc07294298b892478d4dfc2e02c8f1"
+    },
+    {
+      "name": "runtime-data.7z.007",
+      "sha256": "fbd0a467da02f82a47ce640c551c4c5f062570cde7d22349a80c989c4cdda07f"
     }
   ],
   "extracted": [
@@ -313,14 +281,6 @@
     {
       "name": "_internal/catalog/cooperation.sha256",
       "sha256": "fae11653c118990035b6bfc9f7ba302dc2419c05ccac75df784b186616e313e0"
-    },
-    {
-      "name": "_internal/catalog/labnoc.kmz",
-      "sha256": "4c3264fead51e2d97b1c594495af915c1fb1b902d4b67c004e4f2d4b5c90b88a"
-    },
-    {
-      "name": "_internal/catalog/labnoc.sqlite",
-      "sha256": "df19f5a4a1abfecb05ce9696b31e30b5f3767bf3b461b87e08379ea13562916f"
     },
     {
       "name": "_internal/docs/methods.html",
@@ -1173,30 +1133,6 @@
     {
       "name": "field/template.xlsx",
       "sha256": "5cb8691dda6103a2155ce5a778f4f237fea832490230884924043568178ed53c"
-    },
-    {
-      "name": "local/01a26bef-5008-7841-bce1-8f6a96fe827a.kmz",
-      "sha256": "659f2baa8082d8ca246b423bef4fbd479f2647c2ad9e27ea579e17f4ea13001a"
-    },
-    {
-      "name": "local/01a26bef-5008-7841-bce1-8f6a96fe827a.sqlite",
-      "sha256": "f93841485d5aa41f291c87d665633d1bb08cfdbadc89b2e9ba3514d9916fa3e0"
-    },
-    {
-      "name": "odses41/01a27475-808e-755b-8991-11ad58bae12a.kmz",
-      "sha256": "daae59005ece0c0f368e8b8b6352c468d029e4c8189ef8e8041ac7dc24ac83fa"
-    },
-    {
-      "name": "odses41/01a27475-808e-755b-8991-11ad58bae12a.sqlite",
-      "sha256": "da679b7f5a6ae9a721321370a01820398209f0981803a71bb97dc684157385ea"
-    },
-    {
-      "name": "runtime/01a2a6b3-6683-7850-9473-e8dc10726c0e.kmz",
-      "sha256": "238bf83be3858deb0d719e7dbe2706a9bcf7ab5f92b8ed665c9d12c5542f6f2d"
-    },
-    {
-      "name": "runtime/01a2a6b3-6683-7850-9473-e8dc10726c0e.sqlite",
-      "sha256": "ac218969188c15aa29d880dd9be94e1b2aabad4ccb2e6174a3d4b1d1cd89e918"
     },
     {
       "name": "sample/approval.txt",
