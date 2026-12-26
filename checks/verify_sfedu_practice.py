@@ -113,13 +113,96 @@ class Training(unittest.TestCase):
                 QTest.keyClick(control, Qt.Key_Return)
             else:
                 self.assertIn("«" + control.text() + "»", action)
-                if control == t.export:
-                    self.assertIn("«" + t.finish.text() + "»", action)
-                    t.finish.click()
-                else:
+                if i < 10:
                     control.click()
+                elif i < 13:
+                    target = self.root / ("report.xlsx", "report.html", "cooperation.json")[i-10]
+                    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(target), "")), \
+                            patch.object(Practice, "offer_open"), patch("PySide6.QtWidgets.QDialog.exec", return_value=1):
+                        control.click()
+                    self.assertTrue(target.exists(), t.message.text())
+                else:
+                    with patch("labnoc.cooperation_dialog.receive", return_value=True) as read:
+                        control.click()
+                        read.assert_called_once_with(t, training=True)
+                    t.finish.click()
+        from base64 import b64decode
+        from io import BytesIO
+        from labnoc import cooperation
+        html = (self.root / "report.html").read_text("utf8")
+        self.assertIn("Скачать XLSX", html)
+        with closing(load_workbook(BytesIO(b64decode(html.split("base64,")[1].split('"')[0])))) as report:
+            self.assertEqual(report["Выборка"].max_row, 60)
+            self.assertEqual(len(report.sheetnames), 17)
+        doc = cooperation.read_catalog(self.root / "cooperation.json")
+        self.assertEqual(doc["contact"], cooperation.DEFAULT_CONTACT)
+        self.assertNotIn(t.reason, str(doc))
 
-    def test_four_training_buttons(self):
+    def test_direct_routes(self):
+        from labnoc.sfedu_practice import START_AT, launch
+        main = self.open()
+        main.skip_step()
+        main.close()
+        for topic, start in START_AT.items():
+            launch(self.desktop, topic)
+            page, = [w for w in self.desktop.findChildren(Practice) if w.isVisible()]
+            self.assertEqual(page.step, start)
+            self.assertTrue(page.targets[start].isEnabled())
+            self.assertFalse(page.back.isEnabled())
+            self.assertFalse(page.environment.isEnabled())
+            if start == 10:
+                with patch.object(QFileDialog, "getSaveFileName", return_value=(str(self.root / "fast.xlsx"), "")), \
+                     patch.object(Practice, "offer_open"):
+                    page.export.click()
+                    self.assertTrue((self.root / "fast.xlsx").is_file())
+            page.complete()
+        self.assertEqual(self.open().step, 1)
+
+    def test_public_routes_without_archive(self):
+        from labnoc.sfedu_practice import launch
+        with patch("labnoc.desktop.app_folder", side_effect=AssertionError):
+            for topic in ("ad", "partner"):
+                launch(self.desktop, topic)
+                page, = [w for w in self.desktop.findChildren(Practice) if w.isVisible()]
+                self.assertEqual(page.table.topLevelItemCount(), 4)
+                self.assertFalse(page.export.isVisible())
+                page.complete()
+
+    def test_situations_before_steps(self):
+        from labnoc.training_cases import CASES
+        from labnoc.sfedu_practice import ROUTES, START_AT
+        from labnoc.sfedu_lessons import LESSONS
+        from PySide6.QtWidgets import QComboBox, QTextBrowser
+        self.assertEqual(set(CASES), set(ROUTES))
+        seen = []
+
+        def read(dialog):
+            for i, topic in enumerate(ROUTES):
+                dialog.findChild(QComboBox).setCurrentIndex(i)
+                text = dialog.findChild(QTextBrowser).toPlainText()
+                case = CASES[topic]
+                step = (LESSONS[topic][0].action if topic in LESSONS
+                        else Practice.steps[START_AT.get(topic, 0)][1])
+                pos = [text.index(t) for t in (case.question, case.situation, case.purpose,
+                                                case.output, step, case.check)]
+                seen.append(pos == sorted(pos))
+            dialog.close()
+
+        with patch("PySide6.QtWidgets.QDialog.exec", read):
+            user_guide.show(self.desktop)
+        self.assertEqual(seen, [True] * len(ROUTES))
+        t = self.open()
+        self.assertTrue(t.scenario.isVisible())
+        t.start_walk.click()
+        self.assertFalse(t.scenario.isVisible())
+        self.assertEqual(t.step, 0)
+        t.skip_step()
+        t.overview.click()
+        self.assertTrue(t.scenario.isVisible())
+        self.assertIn(CASES["find"].question, t.scenario.text())
+        self.assertEqual(t.step, 1)
+
+    def test_training_buttons(self):
         from labnoc.sfedu_practice import ROUTES
         from PySide6.QtWidgets import QGroupBox, QTextBrowser
 
@@ -202,6 +285,9 @@ class Training(unittest.TestCase):
             ask.assert_called_once()
             launch.assert_not_called()
             self.assertTrue((self.root / "other.xlsx").is_file())
+        t.back.click()
+        self.assertEqual(t.step, 10)
+        self.assertIsNotNone(t.saved)
         t.back.click()
         self.assertIsNone(t.saved)
         self.assertTrue(path.exists())

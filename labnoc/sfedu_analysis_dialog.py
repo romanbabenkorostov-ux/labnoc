@@ -68,6 +68,8 @@ class AnalysisDialog(QDialog):
         self.groups = parent.button(bar, "Групповой анализ…", self.group_analysis)
         self.factors = parent.button(bar, "Факторы и достаточность…", self.analyze)
         self.download = parent.button(bar, "Экспорт XLSX…", self.export)
+        self.html = parent.button(bar, "HTML…", lambda: self.export(html=True))
+        self.html.setToolTip("Выборка с результатами и встроенной книгой XLSX")
         self.description = label()
         layout.addWidget(self.description)
         split = QSplitter()
@@ -141,6 +143,7 @@ class AnalysisDialog(QDialog):
         self.freeze.setEnabled(not uid)
         self.factors.setEnabled(bool(uid))
         self.download.setEnabled(bool(uid))
+        self.html.setEnabled(bool(uid))
         if uid:
             node = self.nodes[uid]
             self.visible = model.snapshot(node)
@@ -292,10 +295,10 @@ class AnalysisDialog(QDialog):
         from .sfedu_factors_dialog import FactorsDialog
         FactorsDialog(self, self.nodes[self.saved.currentData()]).exec()
 
-    def export(self):
+    def export(self, *, html=False):
         node = self.nodes[self.saved.currentData()]
         folder = QFileDialog.getExistingDirectory(self, "Куда сохранить внутреннюю выборку")
         if folder:
-            target = Path(folder) / (node.uid + ".xlsx")
+            target = Path(folder) / (node.uid + (".html" if html else ".xlsx"))
             model.export(target, self.data.digest, node)
             self.summary.setText(f"Сохранено · {target}")

@@ -1,5 +1,7 @@
 """Научный каталог для внешней организации: только согласованное описание дизайна."""
 import hashlib
+import re
+from threading import Timer
 from html import escape
 import json
 import os
@@ -75,9 +77,79 @@ def profiles(database):
     return [accepted[k] for k in sorted(accepted)]
 
 
-def payload(records):
-    return json.dumps({"schema":"labnoc.cooperation/1","publisher":TITLE,"experiments":records},
+
+DEFAULT_CONTACT = "https://soil.sfedu.ru/"
+LIMIT = 4 * 1024 * 1024
+
+
+def checked_contact(value):
+    value = value.strip()
+    if len(value) > 200 or not re.fullmatch(
+            r"(?:[\w.+-]+@|https://)[\w-]+(?:\.[\w-]+)+(?:/[\w./~-]*)?", value, re.I):
+        raise ValueError("Укажите открытый e-mail или HTTPS-страницу лаборатории.")
+    if "@" in value and "/" in value:
+        raise ValueError("Проверьте адрес электронной почты.")
+    return value
+
+
+def payload(records, contact=DEFAULT_CONTACT, publisher=TITLE):
+    public = [{k: row[k] for k in ("uuid", *FIELDS)} for row in records]
+    return json.dumps({"schema":"labnoc.cooperation/1","publisher":publisher,
+                       "contact":checked_contact(contact),"experiments":public},
                       ensure_ascii=False, sort_keys=True, indent=2).encode("utf8")
+
+
+def read_catalog(path):
+    """Из чужого CHM читаем только catalog.json. Страницы справки не открываем."""
+    if path.name.casefold() == "workspace.json":
+        raise ValueError("workspace.json хранит путь к рабочей базе. Выберите карточку научной рекламы CHM или JSON.")
+    if path.suffix.lower() == ".chm":
+        exe = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "7-Zip" / "7z.exe"
+        if not exe.is_file():
+            raise ValueError("Для чтения CHM нужен 7-Zip. Можно запросить у коллег файл catalog.json.")
+        if path.stat().st_size > 32 * 1024 * 1024:
+            raise ValueError("Слишком большой CHM. Запросите только catalog.json.")
+        with subprocess.Popen([str(exe), "x", "-tchm", "-so", "-y", "--", str(path.resolve()), "catalog.json"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
+            timer = Timer(15, proc.kill)
+            timer.start()
+            try:
+                raw = proc.stdout.read(LIMIT+1)
+                if len(raw) > LIMIT:
+                    proc.kill()
+                if proc.wait() or not raw:
+                    raise ValueError("Не удалось прочитать catalog.json из CHM. Запросите JSON у коллег.")
+            finally:
+                timer.cancel()
+    elif path.suffix.lower() == ".json":
+        with path.open("rb") as stream:
+            raw = stream.read(LIMIT+1)
+    else:
+        raise ValueError("Выберите каталог ЛабНОЦ в формате CHM или JSON.")
+    if len(raw) > LIMIT:
+        raise ValueError("Каталог превышает 4 МБ.")
+    try:
+        doc = json.loads(raw.decode("utf-8-sig"))
+        if not isinstance(doc, dict) or doc.get("schema") != "labnoc.cooperation/1":
+            raise ValueError("Неизвестный формат каталога.")
+        if doc.keys() - {"schema","publisher","contact","experiments"}:
+            raise ValueError("В каталоге есть поля вне публичной карточки.")
+        rows = doc["experiments"]
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 2000 or not isinstance(doc["publisher"], str):
+            raise ValueError("Проверьте издателя и список карточек.")
+        if "contact" in doc:
+            doc["contact"] = checked_contact(doc["contact"])
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != {"uuid", *FIELDS}:
+                raise ValueError("Состав карточки не соответствует публичному каталогу.")
+            if not isinstance(row["parameters"], list) or not all(isinstance(v, str) for v in row["parameters"]):
+                raise ValueError("Ожидается список названий параметров.")
+            if any(v is not None and not isinstance(v, str) for k,v in row.items() if k != "parameters"):
+                raise ValueError("В карточке ожидаются текстовые описания.")
+        return doc
+    except (UnicodeError, RecursionError, json.JSONDecodeError, KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("Повреждён каталог научной рекламы.") from exc
 
 
 def compile_catalog(data, output):
@@ -90,7 +162,9 @@ def compile_catalog(data, output):
         (folder/"catalog.json").write_bytes(data)
         parts = ['<!doctype html><meta charset="utf-8"><title>'+escape(TITLE)+'</title><h1>'+escape(TITLE)+'</h1>',
                  '<p><a href="catalog.json">Машиночитаемые описания опытов (UTF-8 JSON)</a></p>']
-        for item in json.loads(data)["experiments"]:
+        document = json.loads(data)
+        parts.append("<p>Для связи и совместных исследований: " + escape(document["contact"]) + "</p>")
+        for item in document["experiments"]:
             parts.append("<h2>"+escape(item["entity"])+"</h2><p>UUID "+escape(item["uuid"])+"</p><dl>")
             for label,key in (("Среда","environment"),("Описание","description"),("Основание","basis"),
                               ("Гипотеза","hypothesis"),("Параметры исследования","parameters")):
@@ -110,12 +184,16 @@ def compile_catalog(data, output):
         shutil.copyfile(result,output)
 
 
-def export(database, output, *, records=None):
+def export(database, output, *, records=None, contact=DEFAULT_CONTACT):
     if records is None:
         records = profiles(database)
     if not records:
         raise ValueError("В этой базе пока нет проведённых опытов с подготовленным публичным описанием")
-    data=payload(records)
+    data=payload(records, contact)
+    if output.suffix.lower() == ".json":
+        with output.open("xb") as stream:
+            stream.write(data)
+        return len(records)
     runtime=Path(getattr(sys,"_MEIPASS",Path(__file__).parent))
     supplied=runtime/"catalog"/"cooperation.chm"
     fingerprint=supplied.with_suffix(".sha256")
@@ -126,7 +204,10 @@ def export(database, output, *, records=None):
             shutil.copyfile(supplied,stage)
         else:
             compile_catalog(data,stage)
-        os.replace(stage,output)
+        if os.name == "nt":
+            stage.rename(output)
+        else:
+            os.link(stage, output)
     finally:
         stage.unlink(missing_ok=True)
     return len(records)

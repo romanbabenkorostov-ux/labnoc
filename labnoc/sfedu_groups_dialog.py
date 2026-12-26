@@ -41,6 +41,7 @@ class GroupsDialog(QDialog):
         self.save_button = button(bar, "Зафиксировать расчёт…", self.save)
         self.save_button.setEnabled(not saved)
         button(bar, "Экспорт всех разделов XLSX…", self.export)
+        button(bar, "HTML…", lambda: self.export(html=True))
         self.table = grid("Результаты", ())
         layout.addWidget(self.table, 1)
         self.chart = QWidget()
@@ -126,9 +127,11 @@ class GroupsDialog(QDialog):
         self.status.setText("Сохранено · " + self.node.title + " · " + groups.VERSION)
         self.save_button.setEnabled(False)
 
-    def export(self):
-        name, _ = QFileDialog.getSaveFileName(self, "Групповой анализ", "Группы.xlsx", "Excel (*.xlsx)")
+    def export(self, *, html=False):
+        suffix = ".html" if html else ".xlsx"
+        name, _ = QFileDialog.getSaveFileName(self, "Групповой анализ с результатами", "Группы" + suffix,
+                                              "HTML (*.html)" if html else "Excel (*.xlsx)")
         if name:
-            path = Path(name if name.lower().endswith(".xlsx") else name + ".xlsx")
+            path = Path(name if name.lower().endswith(suffix) else name + suffix)
             model.export(path, self.source.data.digest, self.node, self.pages)
             self.status.setText(f"Сохранено · {path}")
