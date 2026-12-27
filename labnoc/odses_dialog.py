@@ -750,7 +750,7 @@ def issue_request(window, search_id, *, initial, training=False):
                 initial = fields
                 continue
             else:
-                folder = QFileDialog.getExistingDirectory(window, "Папка для задания")
+                folder = QFileDialog.getExistingDirectory(window, "Папка для задания", str(getattr(window, "lesson_folder", "")))
                 if not folder:
                     return
                 path = exchange.issue_plan(window.path, plan, Path(folder))

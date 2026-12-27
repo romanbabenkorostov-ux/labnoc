@@ -582,7 +582,19 @@ class Desktop(QWidget):
                                          QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             self.accept_legacy(Path(name))
 
+    def lesson_action(self, step, topic=None):
+        from labnoc.sfedu_practice import Practice
+        for page in self.findChildren(Practice):
+            if (page.isVisible() and not page.work and page.step == step
+                    and (page.topic == topic if topic else page.topic == "find" or page.first)):
+                page.raise_()
+                page.targets[step].click()
+                return True
+        return False
+
     def receive(self):
+        if self.lesson_action(1, "results"):
+            return
         self.require_db()
         name, _ = QFileDialog.getOpenFileName(self, "Заполненное задание", "", "Excel (*.xlsx)")
         if name:
@@ -684,6 +696,8 @@ class Desktop(QWidget):
         QMessageBox.information(self, title, f"Выпущены 72 точки. Результаты сверки см. в столбце AC книги XLSX.\n{directory}")
 
     def cooperation_file(self):
+        if self.lesson_action(12):
+            return
         from labnoc import cooperation, cooperation_dialog
         self.require_db()
         records = cooperation.profiles(self.path)
@@ -696,6 +710,8 @@ class Desktop(QWidget):
         show(self, mode)
 
     def colleague_file(self):
+        if self.lesson_action(13):
+            return
         from labnoc.cooperation_dialog import receive
         receive(self)
 
@@ -704,6 +720,8 @@ class Desktop(QWidget):
         show(self)
 
     def publish(self):
+        if self.lesson_action(11):
+            return
         self.require_db()
         i = self.table.currentRow()
         if self.section.currentText()=="Опыты":

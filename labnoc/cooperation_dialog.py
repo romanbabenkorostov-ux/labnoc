@@ -32,10 +32,13 @@ def f2_card(partner=False):
                 parameters=["ДДТ в семенах"] if partner else ["ДДТ в ризосфере", "Урожайность", "Субстрат-индуцированное дыхание (СИД)"])
 
 
-def training_catalog():
+def training_catalog(directory=None):
     from .desktop import app_folder
     from .sfedu_lessons import training_folder
     data = catalog.payload([f2_card(True)], CONTACT, "ЛабНОЦ · Учебный пример · пос. Рассвет")
+    if directory is not None:
+        from .education import target
+        return target(directory, "Рассвет", ".json", content=data)
     for folder in (app_folder() / "Обучение", training_folder() / "Карточки коллег"):
         path = folder / SAMPLE_NAME
         try:
@@ -105,6 +108,15 @@ def offer_folder(parent, path):
     box.setDefaultButton(QMessageBox.Yes)
     if box.exec() != QMessageBox.Yes:
         return
+    reveal(parent, path)
+
+
+def reveal(parent, path):
+    path = path.resolve()
+    if path.is_dir():
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            QMessageBox.warning(parent, "Папка занятия", str(path))
+        return
     explorer = Path(os.environ.get("SystemRoot", "C:/Windows")) / "explorer.exe"
     started, _ = QProcess.startDetached(str(explorer), ["/select,", str(path)])
     if not started and not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent))):
@@ -117,8 +129,12 @@ def publish(parent, records):
     from PySide6.QtWidgets import QCheckBox, QTabWidget, QWidget, QListWidget, QListWidgetItem
 
     course = getattr(parent, "course", None)
+    from . import education
+    default = "cooperation.json" if course else "cooperation.chm"
+    if not getattr(parent, "work", True):
+        default = str(education.target(education.folder(parent, "ad"), "cooperation", Path(default).suffix))
     name, selected = QFileDialog.getSaveFileName(
-        parent, "Научная реклама для кооперации", "cooperation.json" if course else "cooperation.chm",
+        parent, "Научная реклама для кооперации", default,
         "Каталог JSON (*.json)" if course else "Справка Windows (*.chm);;Каталог JSON (*.json)")
     if not name:
         return
@@ -270,7 +286,8 @@ def receive(parent, training=False, *, proposal=None):
     status = label("Выберите каталог научной рекламы CHM или JSON.")
     if training:
         try:
-            initial = training_catalog()
+            from . import education
+            initial = training_catalog(education.folder(parent, "partner"))
             status.setText(f"Шаг 14 · Выберите «{initial.name}». Контакт филиала настоящий, запрос учебный.")
         except ValueError as exc:
             status.setText(str(exc))
@@ -345,6 +362,7 @@ def receive(parent, training=False, *, proposal=None):
         if training:
             course = getattr(parent, "course", None)
             dialog.path = pair.discover((course.folder if course else training_folder()) / "incoming")
+            dialog.lesson_folder = education.folder(parent, "incoming")
         host = dialog if training else parent
         search = incoming_request.register(host.path, document, card, metric, executor.text(), training=training)
         with closing(pair.connect(host.path, True)) as db:
@@ -370,6 +388,8 @@ def receive(parent, training=False, *, proposal=None):
         path = odses_dialog.issue_request(host, search, initial=incoming_request.load(host.path, search), training=training)
         if training and path:
             issued = path.stem
+            if hasattr(parent, "settings"):
+                education.remember(parent, "incoming", education.named_order(path))
             dialog.accept()
 
     def display(doc):

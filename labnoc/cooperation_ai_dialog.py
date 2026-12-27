@@ -6,7 +6,7 @@ import sqlite3
 
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
                                QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout)
-from . import cooperation, cooperation_ai as ai, cooperation_dialog as ui, workspace_pair as pair
+from . import education, cooperation, cooperation_ai as ai, cooperation_dialog as ui, workspace_pair as pair
 
 
 def source_text(row):
@@ -104,9 +104,11 @@ def show(parent, mode="packet", initial=None, *, training=None):
             status.setText(f"Каталогов · {len(docs)}. Проверьте перечень и текст перед передачей.")
 
     def load_docs():
-        paths, _ = QFileDialog.getOpenFileNames(dialog, "Публичные каталоги", "", "ЛабНОЦ (*.json *.chm)")
+        paths, _ = QFileDialog.getOpenFileNames(dialog, "Публичные каталоги", str(directory) if training else "", "ЛабНОЦ (*.json *.chm)")
         if not paths:
             return
+        if training and {Path(name).resolve() for name in paths} != set(examples):
+            raise ValueError("Выберите вместе учебные каталоги A и B из папки 07_ai.")
         docs.clear()
         show_docs()
         if len(paths) > 30:
@@ -126,8 +128,14 @@ def show(parent, mode="packet", initial=None, *, training=None):
     def save_packet():
         preview = ai.packet(docs)
         if training:
-            target = training / "Ф2.ai.md"
-            target.write_bytes(preview.encode("utf8"))
+            name, _ = QFileDialog.getSaveFileName(dialog, "Задание для ИИ",
+                str(education.target(directory, "Ф2", ".ai.md")), "Markdown (*.md)")
+            if not name:
+                return
+            target = Path(name)
+            with target.open("xb") as f:
+                f.write(preview.encode("utf8"))
+            folder_button.setProperty("file", str(target))
             view.setPlainText(preview)
             status.setText(f"Файл для чата сохранён · {target}. Нажмите «Учебный ответ ИИ».")
             file_button.setEnabled(True)
@@ -146,6 +154,11 @@ def show(parent, mode="packet", initial=None, *, training=None):
 
     def load_answer():
         if training:
+            name, _ = QFileDialog.getOpenFileName(dialog, "Учебный ответ", str(answer_path), "JSON (*.json)")
+            if not name:
+                return
+            if Path(name).stat().st_size != len(example.encode("utf8")) or Path(name).read_bytes() != example.encode("utf8"):
+                raise ValueError(f"Выберите учебный ответ {answer_path.name} для текущего задания.")
             reply.setPlainText(example)
             check.setEnabled(True)
             status.setText("Это имитация ответа. Нажмите «Проверить JSON» и сверьте показатель и UUID.")
@@ -227,6 +240,15 @@ def show(parent, mode="packet", initial=None, *, training=None):
         docs.append(initial)
     if training:
         docs, example = exercise()
+        directory = education.folder(parent, "ai", training)
+        examples = []
+        for letter, doc in zip("AB", docs):
+            raw = cooperation.payload(doc["experiments"], publisher=doc["publisher"], profile=doc["profile"])
+            examples.append(education.target(directory, letter, ".json", content=raw).resolve())
+        answer_path = education.target(directory, "Ответ", ".json", content=example.encode("utf8"))
+        folder_button = QPushButton("Папка этого шага")
+        folder_button.clicked.connect(lambda: ui.reveal(dialog, Path(folder_button.property("file") or directory)))
+        bottom.addWidget(folder_button)
     show_docs()
     if training:
         dialog.setWindowTitle("Полный маршрут Ф2 · этап 7 · Учебная гипотеза")
@@ -234,7 +256,7 @@ def show(parent, mode="packet", initial=None, *, training=None):
                              "Участники и ответ ИИ вымышлены. Файлы остаются в учебной папке. "
                              "Заключительный шаг сохранит только гипотезу, без доказательств.")
         view.setPlainText(ai.comparison(docs).split("\n", 2)[-1])
-        choose.hide()
+        choose.setText("Открыть карточки A и B…")
         take.hide()
         take.setDisabled(True)
         reply.setReadOnly(True)

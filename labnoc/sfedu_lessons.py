@@ -9,7 +9,7 @@ from openpyxl import Workbook, load_workbook
 from PySide6.QtCore import QStandardPaths, Qt
 from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QPushButton, QMessageBox
 
-from . import method_drafts, odses_exchange as exchange, odses_profiles, workspace_pair as pair
+from . import education, method_drafts, odses_exchange as exchange, odses_profiles, workspace_pair as pair
 from . import odses_team as team, odses_transfer as transfer
 from .sfedu_dialog import grid, item
 from .sfedu_practice import Practice, ROUTES, choice
@@ -83,7 +83,7 @@ LESSONS = {
     "results": [
         select("Источник", "Учебный возврат", "Моя заполненная книга",
                "Для тренировки программа создаст заполненную копию последнего учебного задания. При первом запуске доступен готовый план. Числа условные."),
-        Step("Загрузить возврат", "Нажмите «Загрузить возврат».",
+        Step("Загрузить возврат", "Нажмите «Загрузить возврат». Проверьте номер предложенной книги и нажмите «Открыть».",
              "Проверьте шифр задания и шесть проб. При выборе своей книги укажите заполненный XLSX из учебного маршрута планирования.",
              "Рабочие книги ЮФУ принимайте в обычном разделе программы."),
         select("Лист с измерениями", exchange.REACTION, exchange.DESIGN,
@@ -160,15 +160,13 @@ def example_return(database, folder, uid=None):
         else:
             row = db.execute("SELECT workbook FROM odses_order ORDER BY issued DESC LIMIT 1").fetchone()
     if not row:
-        row = (issue(database, folder).read_bytes(),)
+        row = (education.named_order(issue(database, folder)).read_bytes(),)
     with closing(load_workbook(BytesIO(row[0]))) as book:
         book[exchange.ENVIRONMENT]["C2"] = book[exchange.ENVIRONMENT]["B2"].value
         for i, value in enumerate(SIMULATED, 2):
             book[exchange.REACTION][f"D{i}"] = value
             book[exchange.REACTION][f"E{i}"] = "Условное число для обучения"
-        target = folder / ("Учебный возврат " + exchange.order_id(book) + ".xlsx")
-        if target.exists():
-            target = folder / f'Учебный возврат {pair.uuid7()}.xlsx'
+        target = education.target(folder, "Возврат " + exchange.order_id(book), ".xlsx")
         with target.open('xb') as stream:
             book.save(stream)
     return target
@@ -359,11 +357,13 @@ class Lesson(Practice):
     def team_step(self, index):
         state = self.saved
         if index == 4:
-            folder = QFileDialog.getExistingDirectory(self, "Папка для учебного обмена")
+            folder = QFileDialog.getExistingDirectory(self, "Папка для учебного обмена", str(education.folder(self, "team")))
             if not folder:
                 return False
             folder = Path(folder)
-            root = issue(self.data, folder, author="Анна · учебный постановщик").stem
+            original = issue(self.data, folder, author="Анна · учебный постановщик")
+            root = original.stem
+            education.named_order(original)
             with closing(pair.connect(self.data, True)) as db:
                 plan = team.order(db, root)
                 keys = [r[0] for r in exchange.plan_rows(root, plan)]
@@ -371,10 +371,12 @@ class Lesson(Practice):
             name = "Вера · учебная лаборатория"
             person = next((uid for uid, who in people.items() if who == name), pair.uuid7())
             task = team.assign(self.data, root, keys, name, person, self.targets[2].currentText(), folder)
-            card = folder / f"Задание {task.stem}.html"
+            education.named_order(task)
+            card = folder / f"Задание {task.stem}_education.html"
             raw = exchange.order_card(self.data, task.stem)
             with card.open("xb") as stream:
                 stream.write(raw)
+            education.remember(self, "team", card)
             self.saved = dict(order=task.stem, card=str(card), card_hash=pair.digest(raw),
                               status=f"Копия А · Вера · Исполнитель · 6 проб. Файл задания · {card}")
             return True
@@ -388,9 +390,10 @@ class Lesson(Practice):
                 raise ValueError("Проверьте шесть проб в учебном возврате.")
             receipt = exchange.receive(self.partner_db, source, expected_digest=digest)
             raw = transfer.export(self.partner_db, receipt)
-            result = folder / f"Возврат {pair.uuid7()}.html"
+            result = folder / f"Возврат {pair.uuid7()}_education.html"
             with result.open("xb") as stream:
                 stream.write(raw)
+            education.remember(self, "team", result)
             state.update(reply=str(result), reply_hash=pair.digest(raw),
                          status=f"Копия Б · Учебная книга проверена и принята. Файл возврата · {result}")
             with closing(pair.connect(self.partner_db, True)) as db:
@@ -450,12 +453,13 @@ class Lesson(Practice):
             self.navigate(list(ROUTES).index("results" if self.topic == "plan" else "plan"))
             return False
         if self.topic == "plan":
-            folder = QFileDialog.getExistingDirectory(self, "Папка задания Ф2")
+            folder = QFileDialog.getExistingDirectory(self, "Папка задания Ф2", str(education.folder(self, "plan")))
             if not folder:
                 return False
             path = issue(self.data, Path(folder))
-            if self.course:
-                self.settings.setValue("plan_order", path.stem)
+            self.settings.setValue("plan_order", path.stem)
+            path = education.named_order(path)
+            self.settings.remove("education/results")
             details = "Сохраните копию для заполнения. Укажите факт в C2 листа «Среда-окружение» и числа в D2-D7 листа «Реакция-эффекты»."
             self.settings.remove("practice/F2-extra-v1/results")
             for page in self.desktop.findChildren(Lesson):
@@ -467,7 +471,7 @@ class Lesson(Practice):
             self.saved["status"] = "Три учебные карточки сохранены. Протоколы требуют уточнения."
             return True
         else:
-            name, _ = QFileDialog.getSaveFileName(self, "Справочник Ф2", "Методики Ф2.xlsx", "Excel (*.xlsx)")
+            name, _ = QFileDialog.getSaveFileName(self, "Справочник Ф2", str(education.target(education.folder(self, "methods"), "Методики Ф2", ".xlsx")), "Excel (*.xlsx)")
             if not name:
                 return False
             path = Path(name)
@@ -476,20 +480,38 @@ class Lesson(Practice):
             export_cards(path)
             details = "На листе «Справочник» проверьте строки 7-9, затем откройте лист «Вопросы»."
         self.saved["status"] = "Сохранено · " + str(path)
+        education.remember(self, self.topic, path)
         self.offer_open(path, details)
         return True
+
+    def return_file(self):
+        topic = "incoming" if self.incoming else "results"
+        folder = education.folder(self, topic)
+        if self.targets[0].currentIndex() == 1:
+            previous = self.settings.value("education/" + topic)
+            if previous and Path(previous).is_file() and Path(previous).parent == folder:
+                return Path(previous)
+            plan = self.settings.value("education/plan")
+            if not self.incoming and plan and Path(plan).is_file():
+                return education.target(folder, "Для заполнения", ".xlsx", content=Path(plan).read_bytes())
+            return folder
+        order = self.incoming or self.settings.value("plan_order")
+        key = self.key + "/prepared"
+        prepared = Path(self.settings.value(key) or ".")
+        if prepared.parent == folder and prepared.is_file():
+            return prepared
+        path = example_return(self.data, folder, order)
+        self.settings.setValue(key, str(path))
+        return path
 
     def receive_step(self, index):
         state = self.saved
         if index == 1:
-            if self.targets[0].currentIndex() == 1:
-                name, _ = QFileDialog.getOpenFileName(self, "Заполненное учебное задание", "", "Excel (*.xlsx)")
-                if not name:
-                    return False
-                path = Path(name)
-            else:
-                order = self.incoming or (self.settings.value("plan_order") if self.course else None)
-                path = example_return(self.data, self.data.parent, order)
+            path = self.return_file()
+            name, _ = QFileDialog.getOpenFileName(self, "Заполненное учебное задание", str(path), "Excel (*.xlsx)")
+            if not name:
+                return False
+            path = Path(name)
             state["path"] = str(path)
             state["manual"] = self.targets[0].currentIndex() == 1
         path = Path(state["path"])
@@ -499,6 +521,10 @@ class Lesson(Practice):
                 uid = exchange.order_id(book)
                 if self.incoming and uid != self.incoming:
                     raise ValueError("Это книга другого задания. Выберите книгу по запросу из Рассвета.")
+                expected = self.settings.value("plan_order")
+                if not self.incoming and expected and uid != expected:
+                    raise ValueError("Выберите возврат по заданию текущего занятия.")
+                education.remember(self, "incoming" if self.incoming else "results", path)
                 rows = [[str(r[1]), str(r[5]), str(r[3] if r[3] is not None else "")]
                         for r in book[exchange.REACTION].iter_rows(min_row=2, max_row=7, max_col=6, values_only=True)]
             state.update(rows=rows, status="Задание · " + str(uid))

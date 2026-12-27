@@ -24,8 +24,11 @@ class Cooperation(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as tmp, patch("labnoc.desktop.app_folder", return_value=Path(tmp)), \
                 patch("labnoc.sfedu_lessons.training_folder", return_value=Path(tmp)/"fallback"):
-            path = ui.training_catalog()
-            self.assertEqual(path, ui.training_catalog())
+            directory = Path(tmp)/"fallback"/"education"/"05_find"/"14_partner"
+            directory.mkdir(parents=True)
+            path = ui.training_catalog(directory)
+            self.assertEqual(path, directory/"Рассвет_education.json")
+            self.assertEqual(path, ui.training_catalog(directory))
             self.assertEqual(cooperation.read_catalog(path)["contact"], "rostov61@rosah.ru")
             service = path.with_name("workspace.json")
             service.write_text("{}", "utf8")
