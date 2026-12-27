@@ -1,7 +1,6 @@
 """Ручная проверка внешних предложений без сетевых вызовов."""
 from contextlib import closing
 from pathlib import Path
-import json
 import sqlite3
 
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
@@ -11,25 +10,6 @@ from . import education, cooperation, cooperation_ai as ai, cooperation_dialog a
 
 def source_text(row):
     return "\n".join(f"{lab} · {uid}" for lab, uid in row["sources"])
-
-
-def exercise():
-    from .cooperation_dialog import f2_card
-    metric = "ДДТ в семенах"
-    a = f2_card()
-    b = dict(a, uuid="0151c219-72f6-50ea-8fa9-3cbf67216baf", entity="Учебный анализ семян",
-             environment="Семена горчицы", description="Можем принять пробы после согласования метода.",
-             parameters=[metric])
-    docs = [dict(publisher="Учебная группа А", experiments=[a], profile={"needs": [metric]}),
-            dict(publisher="Учебная группа Б", experiments=[b],
-                 profile={"offers": [metric], "equipment": ["Газовый хроматограф · пример"]})]
-    proposal = dict(sources=list(ai.sources(docs)), indicator=metric,
-                    hypothesis="В варианте с обработкой содержание ДДТ в семенах ниже, чем на фоне Ф2.",
-                    plan="Сравнить независимые делянки двух вариантов при одинаковой зрелости семян. "
-                         "Согласовать повторность и критерий различия до измерений.",
-                    questions="Уточнить метод, предел обнаружения, массу и срок передачи пробы.",
-                    letter="Коллеги, готовы ли вы провести независимое исследование семян?")
-    return docs, json.dumps(dict(schema="labnoc.proposals/1", proposals=[proposal]), ensure_ascii=False, indent=2)
 
 
 def show(parent, mode="packet", initial=None, *, training=None):
@@ -239,13 +219,15 @@ def show(parent, mode="packet", initial=None, *, training=None):
     if initial:
         docs.append(initial)
     if training:
-        docs, example = exercise()
         directory = education.folder(parent, "ai", training)
-        examples = []
-        for letter, doc in zip("AB", docs):
-            raw = cooperation.payload(doc["experiments"], publisher=doc["publisher"], profile=doc["profile"])
-            examples.append(education.target(directory, letter, ".json", content=raw).resolve())
-        answer_path = education.target(directory, "Ответ", ".json", content=example.encode("utf8"))
+        examples = [education.example(directory, topic, letter, ".json").resolve()
+                    for topic, letter in (("ad", "A"), ("partner", "B"))]
+        docs = [cooperation.read_catalog(path) for path in examples]
+        answer_path = education.example(directory, "ai", "Ответ", ".json")
+        example = answer_path.read_bytes().decode("utf8")
+        ai.proposals(example, docs)
+        education.example(directory, "ai", "Как_проверить", ".txt")
+        education.example(directory, "ai", "Лаборатории", ".ai.md")
         folder_button = QPushButton("Папка этого шага")
         folder_button.clicked.connect(lambda: ui.reveal(dialog, Path(folder_button.property("file") or directory)))
         bottom.addWidget(folder_button)

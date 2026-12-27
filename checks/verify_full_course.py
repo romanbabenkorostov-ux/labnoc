@@ -18,6 +18,20 @@ from labnoc.sfedu_dialog import ARCHIVE_NAME
 
 
 class FullCourse(unittest.TestCase):
+    def test_distributed_examples(self):
+        from labnoc import education, cooperation, cooperation_ai
+        import re
+        root = education.templates()
+        paths = [p for p in root.rglob("*") if p.is_file()]
+        self.assertTrue(all(" " not in p.name and "_education." in p.name for p in paths))
+        for page in [root/"Начало_education.html", root.parents[1]/"ЛабНОЦ_Выберите_маршрут_обучения.html"]:
+            for href in re.findall(r'href="([^"]+)"', page.read_text("utf8")):
+                if ":" not in href and not href.startswith("#"):
+                    self.assertTrue((page.parent / href.split("#")[0]).is_file(), href)
+        docs = [cooperation.read_catalog(root/education.FOLDERS[key]/(letter + "_education.json"))
+                for key, letter in (("ad", "A"), ("partner", "B"))]
+        self.assertTrue(cooperation_ai.proposals((root/"07_ai/Ответ_education.json").read_text("utf8"), docs))
+
     @unittest.skipUnless(os.getenv("SFEDU_DEC25"), "Нужен архив от 25 декабря")
     def test_all_stages(self):
         app = QApplication.instance() or QApplication([])
@@ -155,7 +169,7 @@ class FullCourse(unittest.TestCase):
                 home.run.click()
                 self.assertEqual(home.index, 7)
                 folder = home.folder/"education"
-                for rel in ("01_methods/Методики Ф2_education.xlsx", "05_find/11_xlsx/Ф2_education.xlsx",
+                for rel in ("01_methods/Методики_Ф2_education.xlsx", "05_find/11_xlsx/Ф2_education.xlsx",
                             "05_find/12_html/Ф2_education.html", "05_find/13_ad/cooperation_education.json",
                             "05_find/13_ad/cooperation_education.ai.md", "05_find/14_partner/Рассвет_education.json",
                             "07_ai/Ф2_education.ai.md", "07_ai/Ответ_education.json", "07_ai/A_education.json",
@@ -166,6 +180,7 @@ class FullCourse(unittest.TestCase):
                                  "Ф2_02_education.xlsx")
                 self.assertEqual(education.target(folder/"05_find/13_ad", "cooperation", ".chm").name,
                                  "cooperation_02_education.chm")
+                self.assertFalse([p for p in folder.rglob("*") if p.is_file() and " " in p.name])
                 for rel in ("02_plan", "03_results", "04_team", "06_incoming"):
                     self.assertTrue(list((folder/rel).glob("*_education.xlsx")), rel)
                 with closing(pair.connect(pair.discover(home.folder/"graph"), True)) as db:

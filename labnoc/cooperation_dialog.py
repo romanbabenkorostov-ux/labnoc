@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QLabel, Q
 from . import cooperation as catalog
 
 
-SAMPLE_NAME = "Рассвет - учебная карточка.json"
 BRANCH = "Испытательная лаборатория Ростовского филиала ФГБУ «РосАгрохимслужба»"
 CONTACT = "rostov61@rosah.ru"
 
@@ -32,27 +31,9 @@ def f2_card(partner=False):
                 parameters=["ДДТ в семенах"] if partner else ["ДДТ в ризосфере", "Урожайность", "Субстрат-индуцированное дыхание (СИД)"])
 
 
-def training_catalog(directory=None):
-    from .desktop import app_folder
-    from .sfedu_lessons import training_folder
-    data = catalog.payload([f2_card(True)], CONTACT, "ЛабНОЦ · Учебный пример · пос. Рассвет")
-    if directory is not None:
-        from .education import target
-        return target(directory, "Рассвет", ".json", content=data)
-    for folder in (app_folder() / "Обучение", training_folder() / "Карточки коллег"):
-        path = folder / SAMPLE_NAME
-        try:
-            if path.exists():
-                if path.stat().st_size == len(data) and path.read_bytes() == data:
-                    return path
-                continue
-            folder.mkdir(parents=True, exist_ok=True)
-            with path.open("xb") as stream:
-                stream.write(data)
-            return path
-        except OSError:
-            continue
-    raise ValueError("Не удалось подготовить учебную карточку. Проверьте папку «Обучение».")
+def training_catalog(directory):
+    from .education import example
+    return example(directory, "partner", "Рассвет", ".json")
 
 
 class CatalogFilter(QSortFilterProxyModel):
