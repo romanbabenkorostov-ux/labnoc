@@ -2,6 +2,7 @@
 from collections import defaultdict
 from contextlib import closing
 import json
+import re
 from pathlib import Path
 
 from openpyxl.utils.cell import coordinate_from_string
@@ -70,7 +71,7 @@ class ArchiveDialog(QDialog):
         self.quick.setVisible(self.local.is_file())
         self.quick.setToolTip(str(self.local))
         self.example = self.button(nav, "Пример Ф2", lambda: self.analyze(example=True))
-        self.example.setToolTip("Выборка из Золотого пути. ДДТ, урожайность и дыхание почвы")
+        self.example.setToolTip("Выборка из Золотого пути. Содержание ДДТ, урожайность и субстрат-индуцированное дыхание (СИД)")
         self.example.hide()
         bar = QHBoxLayout()
         layout.addLayout(bar)
@@ -106,7 +107,7 @@ class ArchiveDialog(QDialog):
         split.setSizes([365, 765])
         self.button(body, "Указать соответствие выбранной ячейки…", lambda: self.edit(True))
         self.npk = grid("Сверка", ["Разность", "Word", "Excel", "Адрес", "Год", "Вариант", "Показатель",
-                                  "Единица", "Рисунок", "Диаграмма", "Лист", "Книга", "Отчёт"])
+                                  "Единица измерения", "Рисунок", "Диаграмма", "Лист", "Книга", "Отчёт"])
         self.tabs.addTab(self.npk, "Сверка NPK · двойной щелчок к ячейке")
         self.terms = grid("Словарь", ["Обозначение", "Решение", "Источник", "Значение или вопрос"])
         self.terms.setColumnWidth(2, 275)
@@ -267,6 +268,18 @@ class ArchiveDialog(QDialog):
         entries += [(label, uid, f"ODSES · {status} · {unit or 'без единицы'}") for label, unit, uid, status in terms]
         for label, source, text in entries:
             subject = pair.dumps(["Термин", label, source, text])
+            # Журнал согласования связан с исходной формулировкой. Уточняем только отображение.
+            if label == "БД / СИД":
+                text = ("Базальное дыхание (БД) определяют по скорости выделения CO₂ почвенными "
+                        "микроорганизмами без добавления субстрата. Субстрат-индуцированное дыхание "
+                        "(СИД) измеряют после внесения питательного субстрата.")
+                source = ("«модельный_микробиология» B1, F1. Уточнить состав и дозу субстрата, "
+                          "время инкубации, единицу измерения и основу пересчёта массы почвы.")
+            elif [label, text, source] in glossary:
+                text, source = (re.sub(r"\bединиц(?:у|ы|а$)\b(?! измерения)", r"\g<0> измерения", s)
+                                for s in (text, source))
+            elif text.endswith("без единицы"):
+                text += " измерения"
             item(self.terms, [label, self.decision(subject), source, text], subject)
         groups = defaultdict(lambda: defaultdict(list))
         pending = defaultdict(list)
@@ -352,7 +365,7 @@ class ArchiveDialog(QDialog):
                 context = "  ".join(f"{c}={self.data.cells[sid, sheet, c][0]}" for c in fields[:9])
                 unit = self.data.units.get((sid, sheet, addr))
                 if unit:
-                    text += f" · {unit} (единица по пояснительной записке)"
+                    text += f" · {unit} (единица измерения по пояснительной записке)"
                 text += f"\n{sheet} · строка {n} · {context}"
         self.details.setText(text[:650])
 

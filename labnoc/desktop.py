@@ -383,7 +383,7 @@ class Desktop(QWidget):
             odses_exchange.ORDERS: "«Участники и сверка…» — выдача строк и согласование версий. «Экспорт HTML» — план с книгой.",
             odses_exchange.RETURNS: "Выберите строку. «Проверить строку…» открывает оценку измерения. «Вывод и отчёт…» относится ко всей книге.",
             "ODSES · Черновики методик": "Одна строка на источник. Сохраните выборку XLSX для согласования с автором.",
-            "ODSES · Методики": "Найдите показатель и сверьте название, единицу и документ. Бланк доступен в «Описать методику».",
+            "ODSES · Методики": "Найдите показатель и сверьте название, единицу измерения и документ. Бланк доступен в «Описать методику».",
         }.get(section, "Введите часть названия или кода. Выборку можно сохранить в Excel.")
         self.next_step.setText(self.section_hint)
         self.equipment_button.setVisible(section in ("Опыты", equipment.PASSPORTS, equipment.REGISTRY))
@@ -478,9 +478,11 @@ class Desktop(QWidget):
                      "Статус значения", "Итог проверки", "Версия")
             front = [self.headers.index(name) for name in first]
             columns = front + [i for i in columns if i not in front]
-            for i, width in enumerate((140, 105, 85, 125, 75, 96, 148, 195, 72)):
+            for i, width in enumerate((140, 105, 175, 125, 75, 96, 148, 195, 72)):
                 self.table.setColumnWidth(i, width)
-        self.table.setHorizontalHeaderLabels([self.headers[i] for i in columns])
+        self.table.setHorizontalHeaderLabels([
+            "Единица измерения" if self.headers[i] == "Единица" else self.headers[i] for i in columns
+        ])
         self.table.setRowCount(len(self.visible))
         for i, row in enumerate(self.visible):
             for j, column in enumerate(columns):

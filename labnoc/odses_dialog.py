@@ -71,7 +71,7 @@ def condition(parent, field, planning):
     layout.addRow("Что сделать?", mode)
     value = QLineEdit()
     value.setPlaceholderText("Например, 0–20 см")
-    layout.addRow("Значение с единицей", value)
+    layout.addRow("Значение с единицей измерения", value)
     stage = QLineEdit()
     stage.setPlaceholderText("Например, до посева")
     layout.addRow("Когда (необязательно)", stage)
@@ -280,7 +280,7 @@ def form(window, title, labels, initial, action):
         if initial and "method" in keys:
             methods = method_picker(window, fields)
             if methods:
-                layout.insertRow(2, "Метод, показатель и единица", methods)
+                layout.insertRow(2, "Метод, показатель и единица измерения", methods)
 
         if not initial and i == 1:
             with closing(pair.connect(window.path, True)) as db:
@@ -741,7 +741,7 @@ def issue_request(window, search_id, *, initial, training=False):
             plan = exchange.prepare(window.path, search_id, fields)
             if training and (fields["use_matrix"] or any(plan[k] != template[k] for k in
                              ("indicator", "unit", "environment", "variants", "plots", "parallels"))):
-                QMessageBox.warning(window, "Учебный опыт", "Оставьте два варианта, три делянки, одну параллель и заданные показатель, объект и единицу. Матрицу не включайте.")
+                QMessageBox.warning(window, "Учебный опыт", "Оставьте два варианта, три делянки, одну параллель и заданные показатель, объект и единицу измерения. Матрицу не включайте.")
                 continue
             if fields["use_matrix"]:
                 from .odses_matrix_dialog import show

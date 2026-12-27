@@ -104,7 +104,7 @@ class Archive:
                     self.remarks[key] = "КОК в книге, КОЕ в записке"
                 if reports and table == 11 and indicator.startswith("Высота"):
                     self.units[key] = "мм (записка) / см (отчёт)"
-                    self.remarks[key] = (self.remarks.get(key, "") + " · уточнить единицу").strip(" ·")
+                    self.remarks[key] = (self.remarks.get(key, "") + " · уточнить единицу измерения").strip(" ·")
                 if reports and label is None and table == 7 and variant == "К" and obj.lower() == "ризосфера":
                     self.remarks[key] = "в табл. раздела 3.2 — н/о, проверить контроль"
                 if label is None:
