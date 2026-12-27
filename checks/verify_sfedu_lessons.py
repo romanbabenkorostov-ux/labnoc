@@ -36,6 +36,7 @@ class Routes(unittest.TestCase):
             with patch.object(lessons, "training_folder", return_value=root / "practice"), \
                  patch.object(QFileDialog, "getExistingDirectory", return_value=folder), \
                  patch.object(QFileDialog, "getSaveFileName", return_value=(str(book), "")), \
+                 patch.object(QFileDialog, "getOpenFileName", side_effect=lambda *a: (a[2], "")), \
                  patch.object(Practice, "offer_open") as opened:
                 launch(desktop, "methods")
                 advance(current("methods"), 8)

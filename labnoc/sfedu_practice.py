@@ -14,6 +14,7 @@ from . import sfedu_analysis as model, sfedu_archive as archive, sfedu_groups as
 from . import workspace_pair as pair
 from .sfedu_dialog import ARCHIVE_NAME, grid, item
 from .sfedu_dec25 import LAYOUT
+from . import education
 from .training_cases import briefing, check_result
 
 SHEET = "микрополевой Батайский полигон"
@@ -60,16 +61,16 @@ STEPS = [
     ("Фиксация", "Нажмите «Сохранить в учебной копии». Рабочая база не изменится.",
      "Вместе с выборкой сохраняются результаты и связь с гипотезой «Поддерживает». Это описательная оценка.",
      "В рабочей среде потребуется отдельное подтверждение. Можно пропустить запись."),
-    ("Отчёт", "Нажмите «Выгрузить XLSX…». Выберите папку, оставьте имя «Ф2 - горчица.xlsx» и сохраните файл. Нажмите «Открыть книгу» или «Не сейчас». Начните с листа «Итоги» и переходите по ссылкам «Далее →». После просмотра вернитесь к тренажёру для выгрузки HTML.",
+    ("Отчёт", "Нажмите «Выгрузить XLSX…». Оставьте предложенную папку и имя книги и сохраните файл. Нажмите «Открыть книгу» или «Не сейчас». Начните с листа «Итоги» и переходите по ссылкам «Далее →». После просмотра вернитесь к тренажёру для выгрузки HTML.",
      "Вверху каждого листа указано, зачем он нужен, где смотреть данные и как использовать результат. На листе «Вывод Ф2» проверьте ограничения.",
      "Выгрузка включает данные ЮФУ. Выберите новое имя файла. «Назад» не удаляет экспортированные файлы."),
-    ("Опыт в HTML", "Нажмите «Выгрузить HTML…». Сохраните «Ф2 - горчица.html». В браузере нажмите «Скачать XLSX».",
+    ("Опыт в HTML", "Нажмите «Выгрузить HTML…». Сохраните HTML под предложенным именем. В браузере нажмите «Скачать XLSX».",
      "В автономный отчёт включены измерения, расчёт, вывод и книга Excel. Передавайте HTML и XLSX только тем, кому разрешён доступ к результатам.",
      "Чтобы поделиться только возможностями лаборатории, перейдите к научной рекламе."),
-    ("Найти соавторов", "Нажмите «Научная реклама…». Сохраните cooperation.chm. Оставьте оборудование выключенным. Проверьте контакт. Нажмите «Подтвердить и выпустить CHM», проверьте карточку и подтвердите ещё раз.",
+    ("Найти соавторов", "Нажмите «Научная реклама…». Сохраните CHM под предложенным именем. Оставьте оборудование выключенным. Проверьте контакт. Нажмите «Подтвердить и выпустить CHM», проверьте карточку и подтвердите ещё раз.",
      "Предложите коллегам, включая конкурирующие группы, совместное исследование. Карточка описывает возможности лаборатории и задачу без измерений и выводов. Делитесь только проверенной карточкой.",
      "Для тренировки оставьте https://soil.sfedu.ru/. Для реального обмена укажите согласованный контакт. Можно выбрать JSON. Для чата используйте соседний .ai.md с готовым заданием."),
-    ("Ответ коллег", "Нажмите «Карточка коллег…» → «Выбрать файл коллег…». Откройте «Рассвет - учебная карточка.json». Если ЮФУ готов выполнить запрос, нажмите «Взять в работу…» → «Создать черновик». Для одного просмотра нажмите «Завершить просмотр».",
+    ("Ответ коллег", "Нажмите «Карточка коллег…» → «Выбрать файл коллег…». Откройте «Рассвет_education.json». Если ЮФУ готов выполнить запрос, нажмите «Взять в работу…» → «Создать черновик». Для одного просмотра нажмите «Завершить просмотр».",
      "Рассвет условно заказывает анализ у ЮФУ. В мастере проверьте участников, метод и семена горчицы. Оставьте 3 делянки и 1 параллель. Нажмите «Выпустить XLSX», выберите папку и перейдите к приёму шести строк.",
      "Кнопка «Учебный пример коллег · Рассвет» открывает образец сразу. Сверьте адрес rostov61@rosah.ru. Письмо отправлять не нужно."),
 ]
@@ -222,7 +223,12 @@ class Practice(QDialog):
         self.skip = QPushButton("Пропустить")
         self.finish = QPushButton("Завершить")
         self.finish.setObjectName("primary")
-        for b in (self.back, self.hint, self.skip, self.finish):
+        self.files = QPushButton("Папка этого шага")
+        self.last_file = QPushButton("Показать файл")
+        self.last_file.hide()
+        self.last_file.clicked.connect(self.reveal_last)
+        self.files.clicked.connect(lambda: education.show(self, self.file_topic))
+        for b in (self.back, self.hint, self.files, self.last_file, self.skip, self.finish):
             bottom.addWidget(b)
         for b in self.findChildren(QPushButton):
             b.setAutoDefault(False)
@@ -487,6 +493,10 @@ class Practice(QDialog):
         if not visible and self.data is not None:
             self.targets[self.step].setFocus()
 
+    def reveal_last(self):
+        from .cooperation_dialog import reveal
+        reveal(self, Path(self.last_file.property("path")))
+
     def refresh(self):
         if self.data is None:
             return
@@ -497,6 +507,10 @@ class Practice(QDialog):
         case = self.topic
         if self.topic == "find" or self.first:
             case = next((k for k, i in START_AT.items() if i == self.step), self.topic)
+        self.file_topic = "incoming" if getattr(self, "incoming", None) else case
+        self.files.setVisible(not self.work)
+        self.last_file.setVisible(not self.work and bool(self.last_file.property("path")))
+        self.files.setToolTip("Открыть папку этого шага · " + education.FOLDERS[self.file_topic])
         self.scenario.setText(briefing(case))
         milestone = (self.topic == "find" and self.step == 9) or case in START_AT or self.step == len(self.steps)-1
         self.verify_result.setVisible(milestone)
@@ -531,11 +545,11 @@ class Practice(QDialog):
             self.upcoming.setText("Этап выполнен. Нажмите «Зачесть этап и продолжить»." if self.course_ready()
                                   else "Продолжайте по подсказке. Выход сохранит текущий шаг.")
             if self.topic == "find" and self.step == 12:
-                self.task.setText("Нажмите «Научная реклама…». Сохраните cooperation.json в учебной папке. "
+                self.task.setText("Нажмите «Научная реклама…». Сохраните предложенный JSON в учебной папке. "
                                   "Оставьте оборудование выключенным. Проверьте контакт, нажмите "
                                   "«Подтвердить и выпустить JSON», проверьте карточку и подтвердите ещё раз.")
             if self.topic == "find" and self.step == 13:
-                self.task.setText("«Карточка коллег…» → «Учебный пример коллег · Рассвет» → «Взять в работу…» → "
+                self.task.setText("«Карточка коллег…» → «Выбрать файл коллег…» → «Рассвет_education.json» → «Взять в работу…» → "
                                   "«Создать черновик». Трижды нажмите «Далее →», затем «Выпустить XLSX».")
             if self.topic == "results" and self.step == 0:
                 self.task.setText("В списке «Источник» выберите «Учебный возврат». Используем выданное в этом курсе задание.")
@@ -777,6 +791,8 @@ class Practice(QDialog):
             return
         if not path:
             return
+        if not self.work:
+            education.remember(self, {10: "xlsx", 11: "html", 12: "ad"}[index], path)
         if index == self.step:
             self.history.append(self.view.currentIndex())
             self.step += 1
@@ -788,8 +804,11 @@ class Practice(QDialog):
 
     def export_book(self, html=False):
         suffix = ".html" if html else ".xlsx"
+        topic = "html" if html else "xlsx"
+        initial = ("Ф2 - горчица" + suffix if self.work else
+                   str(education.target(education.folder(self, topic), "Ф2", suffix)))
         name, _ = QFileDialog.getSaveFileName(self, "Данные ЮФУ для внутренней работы",
-                                               "Ф2 - горчица" + suffix, "HTML (*.html)" if html else "Excel (*.xlsx)")
+                                               initial, "HTML (*.html)" if html else "Excel (*.xlsx)")
         if not name:
             return
         path = Path(name if name.lower().endswith(suffix) else name+suffix)
@@ -825,9 +844,13 @@ class Practice(QDialog):
         prompt.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
         prompt.button(QMessageBox.Yes).setText("Открыть HTML" if html else "Открыть книгу")
         prompt.button(QMessageBox.No).setText("Не сейчас")
+        folder_button = prompt.addButton("Показать в Проводнике", QMessageBox.ActionRole)
         prompt.setDefaultButton(QMessageBox.Yes)
         if prompt.exec() == QMessageBox.Yes and not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve()))):
             self.message.setText(f"Файл сохранён. Откройте его вручную · {path}")
+        if prompt.clickedButton() is folder_button:
+            from .cooperation_dialog import reveal
+            reveal(self, path)
 
 
 def launch(desktop, topic="find"):

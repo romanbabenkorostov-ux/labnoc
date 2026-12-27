@@ -109,16 +109,18 @@ class FullCourse(unittest.TestCase):
 
             with patch.object(lessons, "training_folder", return_value=root/"practice"), \
                  patch("labnoc.desktop.app_folder", return_value=root), \
-                 patch.object(QFileDialog, "getExistingDirectory", return_value=tmp), \
+                 patch.object(QFileDialog, "getExistingDirectory", side_effect=lambda *a: a[2]), \
                  patch.object(QFileDialog, "getOpenFileName", side_effect=lambda *a: (a[2], "")), \
-                 patch.object(QFileDialog, "getSaveFileName", side_effect=[
-                     (str(root/n), "") for n in ("methods.xlsx", "f2.xlsx", "f2.html", "ad.json")]), \
+                 patch.object(QFileDialog, "getSaveFileName", side_effect=lambda *a: (a[2], "")), \
                  patch.object(Practice, "offer_open"):
                 from labnoc import user_guide
                 QTimer.singleShot(0, guide)
                 user_guide.show(window)
                 first = page()
                 answer(first, 0)
+                with patch("labnoc.cooperation_dialog.reveal") as show:
+                    first.files.click()
+                    self.assertEqual(show.call_args.args[1].parent.name, "01_methods")
                 first.leave.click()
                 self.assertEqual(home.index, 0)
                 for stage in range(6):
@@ -133,6 +135,8 @@ class FullCourse(unittest.TestCase):
                                 QTimer.singleShot(0, publish)
                             if i == 13:
                                 QTimer.singleShot(0, request)
+                            if i >= 10:
+                                self.assertEqual(p.file_topic, ("xlsx", "html", "ad", "partner")[i-10])
                             answer(p, i, {**PICKS, 5:"0,31", 8:"Учебный пример"}.get(i))
                     else:
                         for i in range(p.step, len(p.lesson)):
@@ -150,11 +154,22 @@ class FullCourse(unittest.TestCase):
                 QTimer.singleShot(0, analyze)
                 home.run.click()
                 self.assertEqual(home.index, 7)
-                self.assertTrue((home.folder/"Ф2.ai.md").is_file())
+                folder = home.folder/"education"
+                for rel in ("01_methods/Методики Ф2_education.xlsx", "05_find/11_xlsx/Ф2_education.xlsx",
+                            "05_find/12_html/Ф2_education.html", "05_find/13_ad/cooperation_education.json",
+                            "05_find/13_ad/cooperation_education.ai.md", "05_find/14_partner/Рассвет_education.json",
+                            "07_ai/Ф2_education.ai.md", "07_ai/Ответ_education.json", "07_ai/A_education.json",
+                            "07_ai/B_education.json"):
+                    self.assertTrue((folder/rel).is_file(), rel)
+                from labnoc import education
+                self.assertEqual(education.target(folder/"05_find/11_xlsx", "Ф2", ".xlsx").name,
+                                 "Ф2_02_education.xlsx")
+                self.assertEqual(education.target(folder/"05_find/13_ad", "cooperation", ".chm").name,
+                                 "cooperation_02_education.chm")
+                for rel in ("02_plan", "03_results", "04_team", "06_incoming"):
+                    self.assertTrue(list((folder/rel).glob("*_education.xlsx")), rel)
                 with closing(pair.connect(pair.discover(home.folder/"graph"), True)) as db:
                     self.assertEqual(db.execute("SELECT COUNT(*) FROM sfedu_analysis").fetchone()[0], 1)
-                for n in ("methods.xlsx", "f2.xlsx", "f2.html", "ad.json", "ad.ai.md"):
-                    self.assertTrue((root/n).is_file())
                 self.assertEqual(pair.filehash(window.path), before)
             window.close()
             app.processEvents()

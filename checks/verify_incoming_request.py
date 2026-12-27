@@ -40,6 +40,7 @@ class Request(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as tmp, patch("labnoc.desktop.app_folder", return_value=Path(tmp)), \
                 patch.object(sfedu_lessons, "training_folder", return_value=Path(tmp)/"practice"), \
+                patch.object(QFileDialog, "getOpenFileName", side_effect=lambda *a: (a[2], "")), \
                 patch.object(QFileDialog, "getExistingDirectory", return_value=tmp):
             parent = QWidget()
             parent.settings = QSettings(str(Path(tmp)/"settings.ini"), QSettings.IniFormat)
@@ -72,7 +73,7 @@ class Request(unittest.TestCase):
             QTimer.singleShot(0, choose)
             order = ui.receive(parent, True)
             self.assertIsInstance(order, str)
-            self.assertTrue((Path(tmp)/(order+".xlsx")).exists())
+            self.assertTrue((Path(tmp)/(order+"_education.xlsx")).exists())
             page = sfedu_lessons.Lesson(parent, "results", incoming=order)
             page.show()
             for i, step in enumerate(page.lesson):
