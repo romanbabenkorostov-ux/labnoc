@@ -41,7 +41,7 @@ def fields_for_row(row, binding, demo, reg):
         if not isinstance(binding.get(key), str) or not binding[key].strip():
             raise ValueError(f"В привязке требуется поле {key}")
     if any(row[key] != binding[key] for key in ("indicator", "unit", "result:method")):
-        raise ValueError("Показатель, единица или метод отличаются от согласованной привязки")
+        raise ValueError("Показатель, единица измерения или метод отличаются от согласованной привязки")
     qualifier, value = measurement(row["value"])
     allowed_origins = ("demo",) if demo else ("observed", "transcribed")
     if binding.get("origin") not in allowed_origins:
@@ -101,7 +101,7 @@ def write_observation(document, binding, template, output, *, demo=False, catalo
                 analyte = db.execute("SELECT name_ru, unit FROM analyte WHERE analyte_code=?",
                                      (item["analyte_code"],)).fetchone()
                 if analyte != (item["indicator"], item["unit"]):
-                    raise ValueError("Код показателя, название или единица расходятся со справочником CCA")
+                    raise ValueError("Код показателя, название или единица измерения расходятся со справочником CCA")
                 method = db.execute("SELECT name FROM method WHERE method_code=?",
                                     (item["method_code"],)).fetchone()
                 if method != (item["result:method"],):
@@ -140,7 +140,7 @@ if __name__ == "__main__":
     for key in ("document", "binding", "template", "output"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--demo", action="store_true", help="Учебная ведомость для изолированной базы CCA")
-    parser.add_argument("--catalog", type=Path, help="Сверить коды, названия и единицу со снимком soil_lab SQLite")
+    parser.add_argument("--catalog", type=Path, help="Сверить коды, названия и единицу измерения со снимком soil_lab SQLite")
     parser.add_argument("--odses41", action="store_true", help="Первый аргумент — SQLite ЛабНОЦ с журналом решений")
     args = parser.parse_args()
     document = args.document if args.odses41 else json.loads(args.document.read_bytes())

@@ -117,7 +117,7 @@ def save(database, cards, source=None, digest=""):
                     UNION SELECT title,indicator,unit FROM method_draft WHERE method_key=? AND edition=? AND id<>?""",
                     (values[6], values[7], values[7], values[6], values[7], uid))
                 if any(row != tuple(values[:3]) for row in refs):
-                    questions.append(f"Для ключа {values[6]} расходятся название, показатель или единица. Какую запись подтвердить?")
+                    questions.append(f"Для ключа {values[6]} расходятся название, показатель или единица измерения. Какую запись подтвердить?")
             for question in questions:
                 if question:
                     db.execute("INSERT INTO method_question(draft,question) VALUES (?,?) ON CONFLICT DO NOTHING",

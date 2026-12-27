@@ -57,9 +57,9 @@ def environment(rows, required, axes, issues):
         units = {u for u in (r["unit"], r["value_unit"], r["standard_unit"]) if u}
         unit = r["unit"] or r["value_unit"] or ""
         if not r["source_kind"] or (r["value_type"] in ("quantity", "interval") and not unit):
-            issues.add("R1 · источник или единица — " + label)
+            issues.add("R1 · источник или единица измерения — " + label)
         if len(units) > 1:
-            issues.add("R8 · разные единицы — " + label)
+            issues.add("R8 · разные единицы измерения — " + label)
         if mode == "varied":
             if r["factor_id"] not in axes:
                 issues.add("R2 · нет оси — " + label)
@@ -160,7 +160,7 @@ def profiles(db):
         WHERE (t.unit IS NOT NULL AND o.unit IS NOT t.unit)
            OR (f.intent_unit IS NOT NULL AND o.unit IS NOT f.intent_unit)
     """):
-        cell_issues[r["batch"], r["design_cell_id"]].add("R8 · единица " + r["response_term_id"])
+        cell_issues[r["batch"], r["design_cell_id"]].add("R8 · единица измерения " + r["response_term_id"])
     results = {}
     for c in db.execute("""
         SELECT c.*,e.code AS experiment,e.method_set_id FROM odses_design_cell c
@@ -229,7 +229,7 @@ def register_questions(db, batch):
     for (experiment, kind), entries in grouped.items():
         if kind == "methods":
             question = (f"Для {len(entries)} ячеек нет перечня обязательных условий. "
-                        "Укажите редакцию методики, обязательные условия, единицы и основание для каждого этапа.")
+                        "Укажите редакцию методики, обязательные условия, единицы измерения и основание для каждого этапа.")
         else:
             question = "Какие условия следует учитывать в исходном профиле? " + " | ".join(sorted(entries))
         db.execute("""INSERT INTO odses_review_question

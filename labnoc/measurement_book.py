@@ -160,7 +160,7 @@ def check_file(path):
 
 
 def replication_counts(entries):
-    """Считаем только явно обозначенные единицы, без догадки по номеру строки."""
+    """Считаем только явно обозначенные единицы измерения, без догадки по номеру строки."""
     units = {entry["unit"] for entry in entries if entry.get("unit")}
     series = {}
     for entry in entries:
