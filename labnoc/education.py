@@ -7,6 +7,20 @@ FOLDERS = dict(methods="01_methods", plan="02_plan", results="03_results", team=
                ad="05_find/13_ad", partner="05_find/14_partner", incoming="06_incoming", ai="07_ai")
 
 
+def templates():
+    import sys
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent / "sample" / "education"
+    return Path(__file__).resolve().parents[1] / "delivery" / "2026-12-26" / "sample" / "education"
+
+
+def example(directory, topic, title, suffix):
+    source = templates() / FOLDERS[topic] / (title + "_education" + suffix)
+    if not source.is_file():
+        raise ValueError(f"Восстановите файл из комплекта ЛабНОЦ: {source}")
+    return target(directory, title, suffix, content=source.read_bytes())
+
+
 def root(parent):
     from .sfedu_lessons import training_folder
     course = getattr(parent, "course", None)
@@ -37,7 +51,7 @@ def folder(parent, topic, base=None):
 
 def target(directory, title, suffix, *, content=None):
     for i in range(1, 10001):
-        stem = title + (f"_{i:02}" if i > 1 else "") + "_education"
+        stem = title.replace(" ", "_") + (f"_{i:02}" if i > 1 else "") + "_education"
         path = directory / (stem + suffix)
         if content is None:
             if not any((directory / (stem + ext)).exists() for ext in
@@ -54,7 +68,7 @@ def target(directory, title, suffix, *, content=None):
 
 def named_order(path):
     # Внутренний UUID книги остаётся исходным. Меняем только имя нового учебного файла.
-    dest = path.with_name(path.stem + "_education.xlsx")
+    dest = path.with_name(path.stem.replace(" ", "_") + "_education.xlsx")
     if dest.exists():
         raise FileExistsError(str(dest))
     return path.rename(dest)
@@ -70,7 +84,6 @@ def remember(page, topic, path):
 
 def show(page, topic):
     from .cooperation_dialog import reveal
-    from .desktop import app_folder
     try:
         directory = folder(page, topic)
         last = page.settings.value("education/" + topic)
@@ -84,29 +97,18 @@ def show(page, topic):
             from .cooperation_dialog import training_catalog
             reveal(page, training_catalog(directory))
             return
-        if topic == "methods":
-            from .sfedu_lessons import export_cards
-            path = directory / "Образец_education.xlsx"
-            if not path.exists():
-                export_cards(path)
-            reveal(page, path)
-            return
-        if topic == "plan":
-            src = app_folder() / "sample" / "assignment.xlsx"
-            if src.is_file():
-                target(directory, "Образец задания Cu", ".xlsx", content=src.read_bytes())
-        if topic == "ad":
-            from .cooperation_dialog import f2_card
-            from .cooperation import payload
-            target(directory, "Образец", ".json", content=payload([f2_card()]))
-        if topic == "find":
-            sample = app_folder() / "sample"
-            for ext in (".sqlite", ".kmz"):
-                src = sample / ("demo" + ext)
-                dst = directory / ("demo_education" + ext)
-                if src.is_file() and not dst.exists():
-                    with dst.open("xb") as stream:
-                        stream.write(src.read_bytes())
-        reveal(page, directory)
+        source = templates() / FOLDERS[topic]
+        if not source.is_dir():
+            raise ValueError(f"Восстановите учебные примеры из поставки: {source}")
+        for src in source.glob("*_education.*"):
+            if not src.is_file():
+                continue
+            # Пример выгрузки не занимает имя первого результата пользователя.
+            name = "Образец_" + src.name if topic in ("xlsx", "html") else src.name
+            dst = directory / name
+            if not dst.exists():
+                with dst.open("xb") as stream:
+                    stream.write(src.read_bytes())
+        reveal(page, directory / "methods_education.xlsx" if topic == "methods" else directory)
     except (OSError, ValueError) as exc:
         QMessageBox.warning(page, "Папка занятия", str(exc))

@@ -13,6 +13,9 @@ def prepare(output):
     output.mkdir()
     for name in ("methods.xlsx", "methods.md", "methods.html"):
         shutil.copyfile(Path("docs") / name, output / name)
+    delivery = Path(__file__).resolve().parents[1] / "delivery" / "2026-12-26"
+    shutil.copytree(delivery / "sample" / "education", output / "education")
+    shutil.copyfile(delivery / "ЛабНОЦ_Выберите_маршрут_обучения.html", output.parent / "ЛабНОЦ_Выберите_маршрут_обучения.html")
     shutil.copyfile("local/science-sample.sqlite", output / "demo.sqlite")
     from labnoc import ipbs_card
     from labnoc.portable_html import pack

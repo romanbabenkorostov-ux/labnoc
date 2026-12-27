@@ -10,11 +10,11 @@
     },
     {
       "name": "soilcontrol.exe",
-      "sha256": "6d281d3cc09cc1825d8120620dfdf98d525ff13795b3e4dee59b95be71a862b6"
+      "sha256": "eef9db79b024a52c533189269c54e558d2531ea27e7198f02a34a7925dcc022a"
     },
     {
-      "name": "ЛабНОЦ - Выберите маршрут обучения.html",
-      "sha256": "520542e6ed8e6a32c23612b64a2cf04452b3dc6d73f37c7ac38e3049269dd31e"
+      "name": "ЛабНОЦ_Выберите_маршрут_обучения.html",
+      "sha256": "fb10b574208f489bc6eb0cde844312db4dca6efd49650630978bbbd833e608ed"
     },
     {
       "name": "odses41-cards.json",
@@ -51,6 +51,98 @@
     {
       "name": "runtime-data.7z.007",
       "sha256": "fbd0a467da02f82a47ce640c551c4c5f062570cde7d22349a80c989c4cdda07f"
+    },
+    {
+      "name": "sample/education/01_methods/methods_education.html",
+      "sha256": "67079e0584404d5e5883f661dc609e64cb57858cf16120af839a2d583755a316"
+    },
+    {
+      "name": "sample/education/01_methods/methods_education.md",
+      "sha256": "5440146a7692211608c24d0737a56b68401258923765b4c5fa7ced83d71f9bbf"
+    },
+    {
+      "name": "sample/education/01_methods/methods_education.xlsx",
+      "sha256": "6ae25a93a300d89c451767ff16db39507131a5028cae53f72ce155efd423c8a0"
+    },
+    {
+      "name": "sample/education/02_plan/assignment_education.xlsx",
+      "sha256": "7bdca5ac077c7e088f9a4d766bac7badabdb04f102e99cbd1b166ba2f0cd550d"
+    },
+    {
+      "name": "sample/education/03_results/results_education.xlsx",
+      "sha256": "0ef3bea7e092e27616e1a490c087e50044bfef70b06e89586cef259d972feb11"
+    },
+    {
+      "name": "sample/education/04_team/Возврат_education.xlsx",
+      "sha256": "60d77f96d0bb3454d263e4fcfbe8a4ee6c60fe62be5cddf5beb7e0c9884e4dec"
+    },
+    {
+      "name": "sample/education/04_team/Задание_education.xlsx",
+      "sha256": "a3f4b8a2b31ee7fda691570f690a8f4ac6af31d5b55cef8307e4772c031bbdb4"
+    },
+    {
+      "name": "sample/education/05_find/11_xlsx/Ф2_education.xlsx",
+      "sha256": "ee048ad15fd720c9cf88c8e4c14ce10a680b3964d170eddbd6660fa3a2cbfe21"
+    },
+    {
+      "name": "sample/education/05_find/12_html/Ф2_education.html",
+      "sha256": "a01626fbc012bff408a989870066d6088b5146727f187a2e72e377391ec7131a"
+    },
+    {
+      "name": "sample/education/05_find/13_ad/A_education.ai.md",
+      "sha256": "56d65b3de14a364d112da20009c81cb47fd2341a65e29d85aa4aa61fd9b74699"
+    },
+    {
+      "name": "sample/education/05_find/13_ad/A_education.chm",
+      "sha256": "cb2a3a03f736aedff8267dfe3ba87972d9d39cea8900acc0b5847589d5de973a"
+    },
+    {
+      "name": "sample/education/05_find/13_ad/A_education.json",
+      "sha256": "d4fa156298a8ba2dfcbe76b4c32122283a221102655e46228a01f1f3146fecaf"
+    },
+    {
+      "name": "sample/education/05_find/14_partner/B_education.ai.md",
+      "sha256": "95a162ec3c7c0ac7e181c73335195198abacaeb94a41234a07b01858364fb934"
+    },
+    {
+      "name": "sample/education/05_find/14_partner/B_education.chm",
+      "sha256": "dfcc5d012e125d74b52db859616cb6f2afddcb8da184eaf1c547f5ed8231f2a0"
+    },
+    {
+      "name": "sample/education/05_find/14_partner/B_education.json",
+      "sha256": "0f175ed6ca0d277520ba3f8d3cceb4707108205e960de8a82d4a15880fc5d0c9"
+    },
+    {
+      "name": "sample/education/05_find/14_partner/Рассвет_education.json",
+      "sha256": "526c3994f3fc3d8fc03c5fdb502e462652b6288eeb134a9169bffef62017ed5c"
+    },
+    {
+      "name": "sample/education/05_find/demo_education.kmz",
+      "sha256": "ed4e6a1fe5e6f888795330de71db33236064231cfe5c3d2334ce9bca4f7ff444"
+    },
+    {
+      "name": "sample/education/05_find/demo_education.sqlite",
+      "sha256": "210c79c5003ce77696fdb9bad46e5f3dedd8798768555614def5fbf9e2ad5196"
+    },
+    {
+      "name": "sample/education/06_incoming/Рассвет_education.md",
+      "sha256": "89d005fadb29c458fac64fd541c75c02930376729a5836ad328cf57834adcd8c"
+    },
+    {
+      "name": "sample/education/07_ai/Как_проверить_education.txt",
+      "sha256": "ca670bd5d305ccb2d9be3a2123aa8303ed8c703bd7ebcdcdf6c9fa9963668a08"
+    },
+    {
+      "name": "sample/education/07_ai/Лаборатории_education.ai.md",
+      "sha256": "4322779c9e5892920a548f8f8e9edd47b4b10402b70fb6f0574a498622a2dc2d"
+    },
+    {
+      "name": "sample/education/07_ai/Ответ_education.json",
+      "sha256": "36a744a3ea8f7b5bda9a4865958cba06a6496659100d25cd380c686f65eeddca"
+    },
+    {
+      "name": "sample/education/Начало_education.html",
+      "sha256": "858177a4913fe5ad267d42d9f3ec65ef428150720e41f0a6ae98c71ad539c936"
     }
   ],
   "extracted": [
