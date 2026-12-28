@@ -94,6 +94,10 @@ class AnalysisDialog(QDialog):
         self.filters.itemChanged.connect(self.show_rows)
         self.saved.currentIndexChanged.connect(self.show_rows)
         self.preview.itemDoubleClicked.connect(lambda *_: self.locate())
+        if getattr(self.data, "updated", None) or getattr(self.data, "zernograd", None):
+            from .sfedu_scenario_dialog import Scenarios
+            self.scenarios = Scenarios(self)
+            self.tabs.addTab(self.scenarios, "Сценарии восстановления")
         self.reload()
 
     def select_example(self):
@@ -164,7 +168,9 @@ class AnalysisDialog(QDialog):
             self.description.setToolTip("")
             self.description.setText("Внутри группы достаточно одного совпадения. Между группами нужны все. "
                                      "Двойной щелчок открывает источник. Число ячеек не равно объёму выборки опытов.")
-        self.groups.setEnabled(bool(self.data.micro) and any(k[0] == 9 for k in self.visible))
+        saved_report = model.group_report(self.path, uid) if uid else None
+        self.groups.setEnabled(bool(saved_report) or bool(self.data.micro) and any(k[0] == 9 for k in self.visible))
+        self.groups.setText("Открыть расчёт…" if saved_report else "Групповой анализ…")
         self.preview.clear()
         for key, row in self.visible.items():
             item(self.preview, row, key)
@@ -300,5 +306,6 @@ class AnalysisDialog(QDialog):
         folder = QFileDialog.getExistingDirectory(self, "Куда сохранить внутреннюю выборку")
         if folder:
             target = Path(folder) / (node.uid + (".html" if html else ".xlsx"))
-            model.export(target, self.data.digest, node)
+            report = model.group_report(self.path, node.uid)
+            model.export(target, self.data.digest, node, report[1] if report else ())
             self.summary.setText(f"Сохранено · {target}")
