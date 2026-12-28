@@ -138,6 +138,10 @@ class FactorsDialog(QDialog):
         self.download = QPushButton("Выгрузить выбранный паспорт и прогнозы в XLSX…")
         self.download.clicked.connect(lambda: parent.archive.window.guard(self.export_model))
         panel.addWidget(self.download)
+        self.publication = QPushButton("Раздел 3.4 и PPTX по выбранной модели…")
+        self.publication.clicked.connect(lambda: parent.archive.window.guard(
+            lambda: parent.publish(self.version.currentData())))
+        panel.addWidget(self.publication)
         self.transfer = QPushButton("Проверить перенос на другой сезон или опыт…")
         self.transfer.clicked.connect(lambda: parent.archive.window.guard(self.open_transfer))
         panel.addWidget(self.transfer)
@@ -248,6 +252,7 @@ class FactorsDialog(QDialog):
                             f"{data['recorded'][:16]} · {uid[-8:]}", uid)
             box.blockSignals(False)
         self.download.setEnabled(bool(self.models))
+        self.publication.setEnabled(bool(self.models))
         self.show_model()
 
     def save_model(self):

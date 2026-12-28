@@ -42,6 +42,10 @@ class GroupsDialog(QDialog):
         self.save_button.setEnabled(not saved)
         button(bar, "Экспорт всех разделов XLSX…", self.export)
         button(bar, "HTML…", lambda: self.export(html=True))
+        if saved:
+            from .sfedu_scenarios import VERSION
+            if saved[0] == VERSION:
+                button(bar, "Раздел 3.4 и PPTX…", lambda: parent.publish(uid))
         self.table = grid("Результаты", ())
         layout.addWidget(self.table, 1)
         self.chart = QWidget()
