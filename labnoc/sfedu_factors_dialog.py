@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QForm
                                QLineEdit, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
 
 from . import sfedu_analysis as model, sfedu_factors as factors, sfedu_models as models
-from . import sfedu_regression
+from . import sfedu_regression, sfedu_transfer
 from .sfedu_analysis_dialog import accept, label
 from .sfedu_dialog import navigation, grid, item
 
@@ -138,6 +138,9 @@ class FactorsDialog(QDialog):
         self.download = QPushButton("Выгрузить выбранный паспорт и прогнозы в XLSX…")
         self.download.clicked.connect(lambda: parent.archive.window.guard(self.export_model))
         panel.addWidget(self.download)
+        self.transfer = QPushButton("Проверить перенос на другой сезон или опыт…")
+        self.transfer.clicked.connect(lambda: parent.archive.window.guard(self.open_transfer))
+        panel.addWidget(self.transfer)
         self.tabs.addTab(registry, "Реестр моделей")
         self.refresh_models()
         self.hint = label()
@@ -284,6 +287,7 @@ class FactorsDialog(QDialog):
 
     def show_model(self):
         self.restore.setEnabled(False)
+        self.transfer.setEnabled(False)
         if not self.models:
             self.comparison.setText("Сохраните расчёт на вкладке «Проверка модели».")
             return
@@ -300,6 +304,7 @@ class FactorsDialog(QDialog):
         comparison = []
         try:
             models.reproduce(node, data)
+            self.transfer.setEnabled(True)
             self.restore.setEnabled(node.uid == self.node.uid)
             status = "Расчёт воспроизведён по сохранённой выборке."
             if self.other.currentData():
@@ -311,6 +316,86 @@ class FactorsDialog(QDialog):
             status = str(exc)
         self.comparison.setText(status)
         fill(self.passport, comparison + self.details + data["notes"])
+
+    def open_transfer(self):
+        data = self.models[self.version.currentData()]
+        source = self.analysis.nodes[data["sample"]]
+        box = QDialog(self)
+        box.setWindowTitle("Проверка переноса · " + source.title)
+        box.resize(1100, 680)
+        panel = QVBoxLayout(box)
+        panel.addWidget(label("Коэффициенты зафиксированы. Выберите другую выборку того же архива. "
+                              "Проверьте сопоставимость методик и сроки доступности X. "
+                              "Вывод касается только ошибки прогноза на выбранных наблюдениях."))
+        target = QComboBox()
+        target.setAccessibleName("Выборка для проверки")
+        target.addItem("Выберите сезон или опыт")
+        for uid, node in self.analysis.nodes.items():
+            if node.selection and uid != source.uid:
+                target.addItem(node.title + " · " + uid[-8:], uid)
+        panel.addWidget(target)
+        status = label()
+        panel.addWidget(status)
+        tabs = QTabWidget()
+        panel.addWidget(tabs)
+        tables = []
+        for title, columns in (("Итоги", ("Показатель", "Значение")),
+                               ("Прогнозы", sfedu_transfer.headers(data)),
+                               ("Исключения", (*sfedu_transfer.HEADERS[:4], "Причина"))):
+            table = grid(title, columns)
+            tabs.addTab(table, title)
+            tables.append(table)
+        tables[0].setColumnWidth(0, 240)
+        author = QLineEdit()
+        author.setPlaceholderText("Автор проверки для графа гипотез")
+        panel.addWidget(author)
+        save = QPushButton("Записать критерий и результат в граф гипотез")
+        download = QPushButton("Выгрузить проверку в XLSX…")
+        panel.addWidget(save)
+        panel.addWidget(download)
+        report = None
+
+        def update():
+            nonlocal report
+            report = None
+            for table in tables:
+                table.clear()
+            status.clear()
+            save.setEnabled(False)
+            download.setEnabled(False)
+            if not target.currentData():
+                return
+            try:
+                report = sfedu_transfer.check(source, data, self.analysis.nodes[target.currentData()])
+            except ValueError as exc:
+                status.setText(str(exc))
+                return
+            for table, rows in zip(tables, report):
+                fill(table, rows)
+            info = dict(report[0])
+            status.setText(f"{info['Решение']} · {info['Критерий']}. Вне диапазона X — "
+                           f"{info['Вне диапазона X']} из {info['Проверено']}. {info['Ограничение']}")
+            save.setEnabled(True)
+            download.setEnabled(True)
+
+        def record():
+            uid = sfedu_transfer.save(self.analysis.path, data["archive"], data["uid"],
+                                      target.currentData(), author.text())
+            self.analysis.reload(uid)
+            save.setEnabled(False)
+            status.setText("Результат записан в граф гипотез · " + uid)
+
+        def export():
+            name, _ = QFileDialog.getSaveFileName(box, "Проверка переноса", "Перенос.xlsx", "Excel (*.xlsx)")
+            if name:
+                path = Path(name if name.lower().endswith(".xlsx") else name+".xlsx")
+                sfedu_transfer.export(path, data, self.analysis.nodes[target.currentData()], report)
+
+        target.currentIndexChanged.connect(update)
+        save.clicked.connect(lambda: self.analysis.archive.window.guard(record))
+        download.clicked.connect(lambda: self.analysis.archive.window.guard(export))
+        update()
+        box.exec()
 
     def export_model(self):
         data = self.models[self.version.currentData()]

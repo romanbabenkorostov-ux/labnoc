@@ -14,6 +14,57 @@ from labnoc import sfedu_analysis as model, sfedu_archive as archive, workspace_
 
 
 class Analysis(unittest.TestCase):
+    def test_transfer(self):
+        from checks.verify_sfedu_factors import record
+        from labnoc import sfedu_factors as factors, sfedu_models as models, sfedu_transfer as transfer
+        digest = self.data.digest
+
+        def sample(year, sheet, shift=0, unit="мг/кг"):
+            uid = pair.uuid7()
+            entries = []
+            for i in range(9):
+                variant = ("К", "А", "Б")[i//3]
+                code = sheet+str(i)
+                x = i + (year-2025)
+                for name, value in (("X", x), ("Y", 3+2*x+shift)):
+                    row = list(record(name, value, code, year, variant))
+                    addr = name+str(i+1+10*(year-2025))
+                    row[2], row[9], row[10] = unit, sheet, addr
+                    entries.append(((1, sheet, addr), row))
+            with closing(pair.connect(self.path)) as db, db:
+                db.execute("INSERT INTO sfedu_analysis VALUES (?,?,?,?,?,?,?)",
+                           (uid, digest, sheet, "Автор", "2026", "Тест", pair.dumps(entries)))
+            return self.read()[0][uid]
+
+        source = sample(2025, "Опыт")
+        x, y = factors.series(model.snapshot(source))
+        uid = models.save(self.path, digest, source, y, [x], True, "Автор", "Тест",
+                          options=dict(phase="", nested=False))
+        data = models.registry(self.path, digest)[uid]
+        target = sample(2026, "Опыт")
+        notes, rows, excluded = transfer.check(source, data, target)
+        self.assertAlmostEqual(dict(notes)["MAE модели"], 0)
+        self.assertEqual(dict(notes)["MAE прошлого Y"], 2)
+        self.assertEqual(dict(notes)["Вне диапазона X"], 1)
+        self.assertEqual(len(rows[0]), len(transfer.headers(data)))
+        self.assertFalse(excluded)
+        other, changed, _ = transfer.check(source, data, sample(2026, "Опыт", -10))
+        self.assertEqual(dict(other)["Решение"], "Противоречит")
+        self.assertEqual([r[4:7] for r in rows], [r[4:7] for r in changed])
+        notes, rows, excluded = transfer.check(source, data, sample(2025, "Полигон"))
+        self.assertEqual((len(rows), len(excluded)), (6, 3))
+        self.assertIsNone(dict(notes)["MAE прошлого Y"])
+        for bad in (source, sample(2024, "Опыт"), sample(2026, "Опыт", unit="г")):
+            with self.assertRaises(ValueError):
+                transfer.check(source, data, bad)
+        args = (self.path, digest, uid, target.uid, "Автор")
+        hypothesis = transfer.save(*args)
+        self.assertEqual(transfer.save(*args), hypothesis)
+        nodes, links = self.read()
+        self.assertIn(uid, nodes[hypothesis].criteria)
+        self.assertEqual(links[hypothesis, target.uid][0], "Поддерживает")
+        self.assertEqual(links[hypothesis, source.uid][0], "Недостаточно данных")
+
     def test_model_registry(self):
         from labnoc import sfedu_factors as factors, sfedu_models as models
         from checks.verify_sfedu_factors import record
