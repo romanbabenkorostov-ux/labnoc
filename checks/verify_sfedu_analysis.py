@@ -21,7 +21,7 @@ class Analysis(unittest.TestCase):
         self.path = pair.discover(self.root / "work")
         self.key = (1, "Опыт", "A1")
         self.data = SimpleNamespace(
-            digest=pair.digest(b"sample"), sources={1: ("Опыт.xlsx", b"")},
+            digest=pair.digest(b"sample"), sources={1: ("Опыт.xlsx", b"")}, units={}, remarks={},
             samples={self.key: (2025, "Ф", "почва", "n1", "Пирен")},
             field={(1, "Опыт", "B2"): ("ПАУ", "К", "корни", "n1", "Пирен")},
             cells={self.key: (0, None), (1, "Опыт", "B2"): (None, "=SUM(A1:A2)")}, npk=[])

@@ -62,6 +62,7 @@ class Desktop(QWidget):
         for label, fn in (("Проверить книгу…", self.check_book), ("Принять XLSX…", self.receive),
                           ("Экспорт научной рекламы в CHM…", self.cooperation_file),
                           ("Диаграммы отчёта 2025 года…", self.publish_charts),
+                          ("Ведомости CCA…", self.cca_sheets),
                           ("Запрос другой лаборатории…", self.research_request)):
             exchange.addAction(label).triggered.connect(lambda checked=False, action=fn: self.guard(action))
         nav = QHBoxLayout()
@@ -516,6 +517,11 @@ class Desktop(QWidget):
         if name and QMessageBox.question(self, "Приём результатов", f"Принять книгу {Path(name).name} в базу?",
                                          QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             self.accept_legacy(Path(name))
+
+    def cca_sheets(self):
+        from labnoc.cca_dialog import CcaDialog
+        self.require_db()
+        CcaDialog(self).exec()
 
     def receive(self):
         self.require_db()

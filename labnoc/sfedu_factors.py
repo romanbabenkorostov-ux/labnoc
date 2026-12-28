@@ -41,6 +41,8 @@ def levels(rows):
 
 def unit_key(row):
     # Один и тот же n1 встречается в независимых опытах.
+    if "среднее трёх (n1)" in row[7] or "расхождение общего контроля" in row[7]:
+        return None
     if not row[8].startswith(("Делянка · ", "Сосуд · ")) or not row[13]:
         return None
     return row[8], row[3], row[4]
@@ -190,6 +192,11 @@ def analyze(records, response, reference, changed=0):
         checks.append(("Происхождение", "Есть формулы или сводки. Не учитывайте их как независимые измерения."))
     if any("Расхождение" in r[7] for r in rows.values()):
         checks.append(("NPK", "Есть расхождения с Word. Показаны значения Excel, проверьте адреса."))
+    if any("повтор показателя" in r[7] for r in rows.values()):
+        checks.append(("Урожай и рост", "Значения повторены у корней и надземной части. "
+                       "Не складывайте их и не считайте органы независимыми повторами."))
+    if any("только n1" in r[7] for r in rows.values()):
+        checks.append(("Уровень данных", "Заполнено только n1. Уточните, это отдельная проба, смесь или среднее."))
     unlinked = sum(numeric(r[1]) and not unit_key(r) for r in rows.values())
     if unlinked:
         checks.append(("Журнал", f"Для {unlinked} значений нет шифра сосуда или делянки. Уточните в матрице."))

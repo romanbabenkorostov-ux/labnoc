@@ -57,7 +57,7 @@ class ArchiveDialog(QDialog):
         self.analysis.setEnabled(False)
         self.save_source = self.button(bar, "Сохранить исходник…", self.export)
         self.save_source.setEnabled(False)
-        self.info = QLabel("Выберите архив SFEDU-2026-12-24.sqlite. Рабочие измерения останутся без изменений.")
+        self.info = QLabel("Выберите архив SFEDU в формате SQLite. Рабочие измерения останутся без изменений.")
         layout.addWidget(self.info)
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
@@ -160,6 +160,8 @@ class ArchiveDialog(QDialog):
         for sid, (name, _) in self.data.sources.items():
             self.nodes[sid,] = item(self.tree, [f"{sid} · {name}"], (sid,))
         self.labels = dict(self.data.samples)
+        self.labels.update(self.data.updated)
+        self.labels.update(self.data.zernograd)
         self.labels.update(self.data.field)
         for doc, chart, figure, year, variant, indicator, unit, word, excel, delta, sid, sheet, addr in self.data.npk:
             self.labels[sid, sheet, addr] = year, variant, f"{indicator}, {unit}"
@@ -176,12 +178,20 @@ class ArchiveDialog(QDialog):
                 self.groups[prefix].append(key)
         errors = sum(r[9] != 0 for r in self.data.npk)
         self.info.setText(f"NPK · 40 диаграмм · {len(self.data.npk)} точек · расхождений {errors}   |   "
-                          f"Ячеек модели: {len(self.data.samples)}. Значения формул сохранены Excel.")
+                          f"Модельных ячеек {len(self.data.samples)}, полевых {len(self.data.field)}. "
+                          "Значения формул сохранены Excel.")
         self.tabs.setCurrentIndex(0)
         self.search.clear()
         self.refresh()
         self.tree.expandToDepth(0)
-        self.tree.setCurrentItem(self.nodes[next(iter(self.data.samples))[:2]])
+        if self.data.zernograd:
+            status = ("18 делянок · 4 фазы · П1–П30 отдельно" if self.data.identities
+                      else "делянки не подтверждены")
+            self.info.setText(f"Зерноград 2026 · {len(self.data.zernograd)} значений · {status}")
+        if self.data.updated:
+            self.info.setText(f"ЮФУ 28.12 · {len(self.data.updated)} значений · одиночный n1 — среднее трёх · длины в см")
+        self.tabs.setTabEnabled(self.tabs.indexOf(self.npk), bool(self.data.npk))
+        self.tree.setCurrentItem(self.nodes[next(iter(self.labels))[:2]])
 
     def refresh(self):
         with closing(pair.connect(self.path, True)) as db:
@@ -189,8 +199,8 @@ class ArchiveDialog(QDialog):
             terms = list(db.execute("SELECT label_ru,unit,id,label_status FROM odses_ontology_term ORDER BY id"))
         self.terms.clear()
         glossary = json.loads(Path(__file__).with_name("sfedu-terms.json").read_text("utf8"))
-        entries = [(t, source, value) for t, value, source in glossary]
-        entries += [(topic, uid, text) for uid, topic, text in self.data.questions]
+        entries = [(topic, uid, text) for uid, topic, text in self.data.questions]
+        entries += [(t, source, value) for t, value, source in glossary]
         entries += [(label, uid, f"ODSES · {status} · {unit or 'без единицы'}") for label, unit, uid, status in terms]
         for label, source, text in entries:
             subject = pair.dumps(["Термин", label, source, text])
@@ -201,7 +211,7 @@ class ArchiveDialog(QDialog):
         self.links = {}
         for sid, sheet, addr in self.data.cells:
             subject = pair.dumps([sid, sheet, addr])
-            decision = self.decision(subject) if subject in self.history else ""
+            decision = self.decision(subject) if self.history.get(subject) else self.data.identities.get((sid, sheet, addr), "")
             if decision:
                 self.links[sid, sheet, addr] = decision
             if decision == "Конфликт":
@@ -277,6 +287,11 @@ class ArchiveDialog(QDialog):
                 n = coordinate_from_string(addr)[1]
                 fields = self.data.rows[sid, sheet, n]
                 context = "  ".join(f"{c}={self.data.cells[sid, sheet, c][0]}" for c in fields[:9])
+                unit = self.data.units.get((sid, sheet, addr))
+                if unit:
+                    text += f" · {unit}"
+                    if self.data.updated or self.data.zernograd:
+                        text += " · " + self.data.remarks.get((sid, sheet, addr), "")
                 text += f"\n{sheet} · строка {n} · {context}"
         self.details.setText(text[:650])
 
