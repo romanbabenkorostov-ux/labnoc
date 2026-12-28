@@ -1,5 +1,10 @@
 ﻿[Setup]
+#ifdef Acceptance
+AppId=LabnocSoilControlAcceptance
+Uninstallable=no
+#else
 AppId=LabnocSoilControl
+#endif
 AppName=ПочваКонтроль
 AppVersion={#BuildVersion}
 DefaultDirName={localappdata}\Programs\soilcontrol
@@ -17,11 +22,14 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 [Files]
 Source: "{#AppDir}\\field\\*"; DestDir: "{app}\\field"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#AppDir}\soilcontrol.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppDir}\*.html"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppDir}\soilcontrol.exe"; DestDir: "{code:HelperDir}"; DestName: "soilcontrol-init.exe"; Check: SplitRuntime; Flags: ignoreversion
 Source: "{#AppDir}\sample\*"; DestDir: "{app}\sample"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#AppDir}\_internal\*"; DestDir: "{code:RuntimeDir}"; Flags: recursesubdirs createallsubdirs ignoreversion
 [Icons]
+#ifndef Acceptance
 Name: "{userprograms}\soilcontrol"; Filename: "{app}\soilcontrol.exe"
+#endif
 
 
 [Code]

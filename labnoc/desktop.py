@@ -879,6 +879,10 @@ def initialize(folder=None, saved=None):
 
 
 def main():
+    if len(sys.argv) in (4, 5) and sys.argv[1] == "--sfedu-report":
+        from labnoc.sfedu_publication import publish
+        publish(*map(Path, sys.argv[2:]))
+        return
     if len(sys.argv) == 4 and sys.argv[1] == "--export-cooperation":
         from labnoc import cooperation
         cooperation.export(Path(sys.argv[2]), Path(sys.argv[3]))

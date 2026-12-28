@@ -52,6 +52,7 @@ class AnalysisDialog(QDialog):
         bar.addWidget(self.hypothesis, 1)
         parent.button(bar, "Новая гипотеза…", lambda: self.create(False))
         parent.button(bar, "Связать или пересмотреть…", self.relate)
+        parent.button(bar, "Раздел 3.4 и PPTX…", self.publish)
         self.statement = label()
         page.addWidget(self.statement)
         self.network = QScrollArea()
@@ -292,6 +293,33 @@ class AnalysisDialog(QDialog):
             seen = self.links.get((uid, key), ("", []))[1]
             model.connect(self.path, self.data.digest, uid, key, kind.currentText(), seen, author.text(), reason.text())
             self.reload(uid)
+
+    def publish(self, only=None):
+        from .sfedu_publication import publish
+        cca = None
+        if not only:
+            box = QDialog(self)
+            box.setWindowTitle("Раздел 3.4 по всей рабочей базе")
+            form = QFormLayout(box)
+            form.addRow(label("Все сохранённые сценарии, проверки переноса и модели ЮФУ войдут в отчёт. "
+                              "Для сверки Зернограда можно выбрать базу CCA."))
+            field = QLineEdit()
+            field.setPlaceholderText("Без сверки CCA")
+            browse = QPushButton("Выбрать cca.db…")
+            browse.clicked.connect(lambda: field.setText(QFileDialog.getOpenFileName(
+                box, "Проект ZG-2026", "", "База CCA (*.db)")[0]))
+            form.addRow(browse, field)
+            if not accept(box, form):
+                return
+            if field.text().strip():
+                cca = Path(field.text().strip())
+        folder = QFileDialog.getExistingDirectory(self, "Куда поместить новую папку отчёта")
+        if folder:
+            target = Path(folder)/("ЮФУ 3.4" if not only else "ЮФУ 3.4 "+only[-8:])
+            publish(self.path, target, cca, only)
+            self.summary.setText(f"Сохранено · {target}")
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(self, "Отчёт ЮФУ", f"DOCX, HTML, PPTX и реестр источников сохранены в {target}")
 
     def group_analysis(self):
         from .sfedu_groups_dialog import GroupsDialog
