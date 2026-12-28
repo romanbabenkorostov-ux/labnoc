@@ -85,7 +85,7 @@ def summary(records):
             f"{sum(type(r[1]) not in (int, float) for r in values)} · формул {sum(bool(r[12]) for r in values)}")
 
 
-def save(path, data, title, author, criteria, records=None, *, grouped=False, finding=None):
+def save(path, data, title, author, criteria, records=None, *, grouped=False, finding=None, scenario=None):
     if not all(s.strip() for s in (title, author, criteria)):
         raise ValueError("Укажите название, автора и условия проверки или состав выборки")
     uid = pair.uuid7()
@@ -104,7 +104,15 @@ def save(path, data, title, author, criteria, records=None, *, grouped=False, fi
         db.execute("INSERT INTO sfedu_analysis VALUES (?,?,?,?,?,?,?)",
                    (uid, data.digest, title.strip(), author.strip(), datetime.now(timezone.utc).isoformat(),
                     criteria.strip(), selection))
-        if grouped:
+        if scenario:
+            from .sfedu_scenarios import VERSION, compare
+            if grouped or not records:
+                raise ValueError("Для сценария нужна отдельная выборка")
+            selected, pages = compare(actual, *scenario)
+            if selected != records:
+                raise ValueError("Изменился состав опыта. Обновите сценарий.")
+            db.execute("INSERT INTO sfedu_groups VALUES (?,?,?)", (uid, VERSION, pair.dumps(pages)))
+        elif grouped:
             from .sfedu_groups import VERSION, calculate
             if not records:
                 raise ValueError("Для расчёта нужна выборка")
