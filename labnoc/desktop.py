@@ -67,6 +67,7 @@ class Desktop(QWidget):
                           ("Сопоставить предложения лабораторий…", lambda: self.cooperation_ai("compare")),
                           ("Импортировать предложения ИИ…", lambda: self.cooperation_ai("import")),
                           ("Диаграммы отчёта 2025 года…", self.publish_charts),
+                          ("Ведомости CCA…", self.cca_sheets),
                           ("Запрос другой лаборатории…", self.research_request)):
             exchange.addAction(label).triggered.connect(lambda checked=False, action=fn: self.guard(action))
         menu_bar.addAction("О программе").triggered.connect(lambda: menu_help.about(self))
@@ -581,6 +582,11 @@ class Desktop(QWidget):
         if name and QMessageBox.question(self, "Приём результатов", f"Принять книгу {Path(name).name} в базу?",
                                          QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
             self.accept_legacy(Path(name))
+
+    def cca_sheets(self):
+        from labnoc.cca_dialog import CcaDialog
+        self.require_db()
+        CcaDialog(self).exec()
 
     def lesson_action(self, step, topic=None):
         from labnoc.sfedu_practice import Practice

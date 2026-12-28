@@ -45,25 +45,30 @@ class Archive:
         self.units = {}
         self.remarks = {}
         self.micro = {}
+        self.zernograd = {}
+        self.updated = {}
+        self.identities = {}
         self.npk = []
         with closing(sqlite3.connect(":memory:")) as db:
             db.deserialize(raw)
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA query_only=ON")
             tables = {r[1] for r in db.execute("PRAGMA table_list") if r[2] == "table"}
-            if not {"sources", "points", "npk_links", "questions", "model_values"} <= tables:
+            if not ({"sources", "questions", "zg_values"} <= tables or
+                    {"sources", "questions", "sfedu28"} <= tables or
+                    {"sources", "points", "npk_links", "questions", "model_values"} <= tables):
                 raise ValueError("В этом файле нет архива опытов ЮФУ. Рабочие и учебные базы SQLite открываются через меню «Данные».")
             if db.execute("PRAGMA integrity_check").fetchone() != ("ok",) or db.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("Нарушена целостность архива ЮФУ")
             self.questions = list(db.execute("SELECT id,topic,question FROM questions ORDER BY id"))
-            self._read(db)
+            self._read(db, "zg_values" in tables, "sfedu28" in tables)
         self.rows = defaultdict(list)
         for source, sheet, addr in self.cells:
             self.rows[source, sheet, coordinate_from_string(addr)[1]].append(addr)
         self.field = dict(self.field_labels())
         self.field.update(self.micro)
 
-    def _read(self, db):
+    def _read(self, db, zg=False, updated=False):
         charts = {}
         for sid, name, digest, data in db.execute("SELECT id,name,sha256,original FROM sources ORDER BY id"):
             if (not isinstance(data, bytes) or pair.digest(data) != digest or Path(name).name != name
@@ -73,6 +78,8 @@ class Archive:
                 if sum(i.file_size for i in package.infolist()) > MAX_SIZE:
                     raise ValueError("Слишком большой вложенный документ")
             self.sources[sid] = name, data
+            if zg or updated:
+                continue
             if name.endswith(".docx"):
                 numbers = [r[0] for r in db.execute("SELECT DISTINCT chart FROM points WHERE doc=?", (sid,))]
                 charts[sid] = chart_values(data, numbers)
@@ -80,6 +87,38 @@ class Archive:
                 self.cells.update(self.book_cells(sid, data))
             else:
                 raise ValueError("Допустимы только документы DOCX и XLSX")
+        if updated:
+            from .sfedu_dec28 import measurements
+            actual = set(db.execute("SELECT * FROM sfedu28"))
+            for entry in measurements(self.sources, self.cells):
+                if entry not in actual:
+                    raise ValueError(f"Расхождение 28.12 {entry[1]}!{entry[2]}")
+                actual.remove(entry)
+                key = entry[:3]
+                self.updated[key] = entry[3:8]
+                self.units[key] = entry[8]
+                self.remarks[key] = entry[10]
+                if entry[11]:
+                    self.identities[key] = entry[11]
+            if actual:
+                raise ValueError("Лишние записи 28.12")
+            return
+        if zg:
+            from .sfedu_zg import measurements, plot
+            actual = set(db.execute("SELECT * FROM zg_values"))
+            for entry in measurements(self.sources, self.cells):
+                if entry not in actual:
+                    raise ValueError(f"Зерноград · расхождение {entry[1]}!{entry[2]}")
+                actual.remove(entry)
+                key = entry[:3]
+                self.zernograd[key] = entry[3:8]
+                self.units[key] = entry[8]
+                if 4 in self.sources and key[0] == 1:
+                    code, self.identities[key] = plot(entry[4], entry[6])
+                    self.remarks[key] = f"сопряжённый учёт · {code} по схеме CCA (рабочая привязка)"
+            if actual:
+                raise ValueError("Лишние записи Зернограда")
+            return
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='measurement_units'").fetchone():
             from .sfedu_dec25 import REPORTS, measurements, summary_only
             reports = all(s in self.sources and pair.digest(self.sources[s][1]) == h

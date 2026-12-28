@@ -233,6 +233,8 @@ class ArchiveDialog(QDialog):
         for sid, (name, _) in self.data.sources.items():
             self.nodes[sid,] = item(self.tree, [f"{sid} · {name}"], (sid,))
         self.labels = dict(self.data.samples)
+        self.labels.update(self.data.updated)
+        self.labels.update(self.data.zernograd)
         self.labels.update(self.data.field)
         for doc, chart, figure, year, variant, indicator, unit, word, excel, delta, sid, sheet, addr in self.data.npk:
             self.labels[sid, sheet, addr] = year, variant, f"{indicator}, {unit}"
@@ -255,7 +257,14 @@ class ArchiveDialog(QDialog):
         self.search.clear()
         self.refresh()
         self.tree.expandToDepth(0)
-        self.tree.setCurrentItem(self.nodes[next(iter(self.data.samples))[:2]])
+        if self.data.zernograd:
+            status = ("18 делянок · 4 фазы · П1–П30 отдельно" if self.data.identities
+                      else "делянки не подтверждены")
+            self.info.setText(f"Зерноград 2026 · {len(self.data.zernograd)} значений · {status}")
+        if self.data.updated:
+            self.info.setText(f"ЮФУ 28.12 · {len(self.data.updated)} значений · одиночный n1 — среднее трёх · длины в см")
+        self.tabs.setTabEnabled(self.tabs.indexOf(self.npk), bool(self.data.npk))
+        self.tree.setCurrentItem(self.nodes[next(iter(self.labels))[:2]])
 
     def refresh(self):
         with closing(pair.connect(self.path, True)) as db:
@@ -287,7 +296,7 @@ class ArchiveDialog(QDialog):
         self.links = {}
         for sid, sheet, addr in self.data.cells:
             subject = pair.dumps([sid, sheet, addr])
-            decision = self.decision(subject) if subject in self.history else ""
+            decision = self.decision(subject) if self.history.get(subject) else self.data.identities.get((sid, sheet, addr), "")
             if decision:
                 self.links[sid, sheet, addr] = decision
             if decision == "Конфликт":
@@ -365,7 +374,11 @@ class ArchiveDialog(QDialog):
                 context = "  ".join(f"{c}={self.data.cells[sid, sheet, c][0]}" for c in fields[:9])
                 unit = self.data.units.get((sid, sheet, addr))
                 if unit:
-                    text += f" · {unit} (единица измерения по пояснительной записке)"
+                    text += f" · {unit}"
+                    if self.data.updated or self.data.zernograd:
+                        text += " · " + self.data.remarks.get((sid, sheet, addr), "")
+                    else:
+                        text += " (единица измерения по пояснительной записке)"
                 text += f"\n{sheet} · строка {n} · {context}"
         self.details.setText(text[:650])
 

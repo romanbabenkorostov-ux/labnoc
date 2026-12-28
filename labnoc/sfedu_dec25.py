@@ -25,8 +25,8 @@ def summary_only(sheet, table):
     return table in (6, 8, 12) or (table == 11 and sheet.startswith("Мод с почвой Бат"))
 
 
-def measurements(cells, sources):
-    if (sha256(sources.get(9, ("", b""))[1]).hexdigest() != BOOK or
+def measurements(cells, sources, *, expected=BOOK):
+    if (sha256(sources.get(9, ("", b""))[1]).hexdigest() != expected or
             sha256(sources.get(10, ("", b""))[1]).hexdigest() != NOTE):
         raise ValueError("Для разметки 25.12 требуются проверенные книга и пояснительная записка")
     with ZipFile(BytesIO(sources[10][1])) as doc:

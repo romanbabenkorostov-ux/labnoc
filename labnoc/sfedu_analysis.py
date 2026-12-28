@@ -32,6 +32,13 @@ class Node(NamedTuple):
 def rows(data, history):
     """Одна строка — одна ячейка. Год для полевых блоков не выводим из имени файла."""
     labels = {}
+    for key, (year, variant, obj, rep, indicator) in getattr(data, "updated", {}).items():
+        if "дубль органа" not in data.remarks[key]:
+            labels[key] = (indicator, data.units[key], year, variant, obj, rep,
+                           "Модель" if isinstance(year, int) else "Микрополе")
+    for key, (year, variant, obj, rep, indicator) in getattr(data, "zernograd", {}).items():
+        kind = "Зерноград" if key in data.identities else "Зерноград · шифр не подтверждён"
+        labels[key] = (indicator, data.units[key], year, variant, obj, rep, kind)
     for key, (year, variant, obj, rep, indicator) in data.samples.items():
         labels[key] = (indicator, data.units.get(key, "Уточнить"), year, variant, obj, rep, "Модель")
     for key, (block, variant, *other) in data.field.items():
@@ -46,6 +53,8 @@ def rows(data, history):
         value, formula = data.cells[key]
         active = archive.current(history.get(pair.dumps(key), []))
         link, decision = "", ""
+        if not active and key in getattr(data, "identities", {}):
+            link, decision = data.identities[key], "ЮФУ 28.12 · " + data.digest
         if len(active) > 1:
             link = CONFLICT
         elif active:

@@ -11,6 +11,69 @@ from labnoc import sfedu_archive as archive, workspace_pair as pair
 
 
 class ArchiveChecks(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("SFEDU_ZG_REPORT"), "Нужна схема ЮФУ Зерноград")
+    def test_zernograd_report(self):
+        from labnoc import sfedu_analysis as model, sfedu_factors as factors
+        data = archive.receive(self.path, Path(os.environ["SFEDU_ZG_REPORT"]))
+        rows = model.rows(data, {})
+        self.assertEqual(len(data.identities), 1440)
+        self.assertEqual(len(set(data.identities.values())), 18)
+        self.assertEqual(rows[1, "Почва", "G2"][8], rows[1, "Растения", "G164"][8])
+        self.assertNotEqual(rows[1, "Почва", "G2"][8], rows[1, "Почва", "H2"][8])
+        self.assertFalse(any(factors.unit_key(r) for k,r in rows.items() if k[0] == 2))
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.deserialize(Path(os.environ["SFEDU_ZG_REPORT"]).read_bytes())
+            db.execute("DELETE FROM sources WHERE id=4")
+            db.commit()
+            with self.assertRaises(ValueError):
+                archive.Archive(db.serialize())
+
+    @unittest.skipUnless(os.getenv("SFEDU_DEC28"), "Нужна редакция ЮФУ 28.12")
+    def test_dec28(self):
+        from labnoc import sfedu_analysis as model, sfedu_factors as factors
+        data = archive.receive(self.path, Path(os.environ["SFEDU_DEC28"]))
+        rows = model.rows(data, {})
+        self.assertEqual((len(data.updated), len(rows)), (6587, 6497))
+        self.assertEqual(sum("среднее трёх" in r[7] for r in rows.values()), 2042)
+        self.assertTrue(all(not factors.unit_key(r) for r in rows.values() if "среднее трёх" in r[7]))
+        sheet = "микрополевой НчГРЭС"
+        self.assertEqual(rows[9, sheet, "CB9"][2], "см")
+        self.assertNotIn((9, sheet, "CF12"), rows)
+        self.assertEqual([rows[9, sheet, f"CF{i}"][1] for i in (9,18,27)], [1.03,1.12,0.94])
+        s = "Мод с почвой НчГРЭС"
+        self.assertEqual(rows[9, s, "L6"][8], rows[9, s, "L12"][8])
+        self.assertTrue(rows[9, s, "L6"][8])
+        self.assertNotEqual(rows[9, s, "L6"][8], rows[9, s, "L54"][8])
+        self.assertIn((13, "Мод с почвой Батайского полигон", "R11"), rows)
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.deserialize(Path(os.environ["SFEDU_DEC28"]).read_bytes())
+            db.execute("UPDATE sfedu28 SET identity='X' WHERE addr='CF9'")
+            db.commit()
+            with self.assertRaisesRegex(ValueError, "CF9"):
+                archive.Archive(db.serialize())
+
+    @unittest.skipUnless(os.getenv("SFEDU_ZG"), "Нужны книги Зернограда")
+    def test_zernograd(self):
+        from labnoc import sfedu_analysis as model, sfedu_zg
+        folder = Path(os.environ["SFEDU_ZG"])
+        raw = sfedu_zg.build(next(folder.glob("Сводная*Зерноград_2026-12-28.xlsx")),
+                             next(folder.glob("!Биометрия*2026-12-28.xlsx")))
+        source = self.root / "ZG-2026.sqlite"
+        source.write_bytes(raw)
+        data = archive.receive(self.path, source)
+        rows = model.rows(data, {})
+        self.assertEqual(len(rows), 5040)
+        self.assertEqual(len(model.select(rows, {4: ["Бп"]})), 840)
+        self.assertEqual(len(model.select(rows, {4: ["БП"]})), 840)
+        self.assertEqual(len(model.select(rows, {0: ["Урожайность"]})), 18)
+        self.assertFalse(any(r[8] for r in rows.values()))
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.deserialize(raw)
+            db.execute("UPDATE zg_values SET value=0 WHERE sheet='Растения' AND addr='G164'")
+            db.commit()
+            with self.assertRaisesRegex(ValueError, "G164"):
+                archive.Archive(db.serialize())
+
     @unittest.skipUnless(os.getenv("SFEDU_DEC25"), "Нужна внутренняя редакция 25.12")
     def test_dec25(self):
         from labnoc import sfedu_analysis as model

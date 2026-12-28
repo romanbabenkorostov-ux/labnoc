@@ -41,6 +41,8 @@ def levels(rows):
 
 def unit_key(row):
     # Один и тот же n1 встречается в независимых опытах.
+    if "среднее трёх (n1)" in row[7] or "расхождение общего контроля" in row[7]:
+        return None
     if not row[8].startswith(("Делянка · ", "Сосуд · ")) or not row[13]:
         return None
     return row[8], row[3], row[4]
