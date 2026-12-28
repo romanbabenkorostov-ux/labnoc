@@ -19,7 +19,7 @@ from alembic import command
 from alembic.config import Config
 from .provenance import HERE, database
 
-HEAD = "0027_sfedu_cca"
+HEAD = "0028_sfedu_models"
 FORMAT = "labnoc.pair/1"
 PREFIX = "_soilcontrol/"
 KML = b'<kml xmlns="http://www.opengis.net/kml/2.2"><Document/></kml>'

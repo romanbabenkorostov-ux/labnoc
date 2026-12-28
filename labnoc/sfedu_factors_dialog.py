@@ -3,10 +3,10 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
-                               QPushButton, QTabWidget, QVBoxLayout, QWidget)
+                               QLineEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
-from . import sfedu_analysis as model, sfedu_factors as factors
-from .sfedu_analysis_dialog import label
+from . import sfedu_analysis as model, sfedu_factors as factors, sfedu_models as models
+from .sfedu_analysis_dialog import accept, label
 from .sfedu_dialog import navigation, grid, item
 
 CASES = ("Шифр", "Год", "Вариант", "Y", "X1", "X2", "Адрес Y", "Адрес X1", "Адрес X2")
@@ -94,11 +94,37 @@ class FactorsDialog(QDialog):
         panel.addWidget(self.predictions)
         self.tabs.addTab(validation, "Проверка модели")
         self.nonnegative.toggled.connect(self.fit)
+        self.store_model = QPushButton("Сохранить версию модели в БД…")
+        self.store_model.clicked.connect(lambda: parent.archive.window.guard(self.save_model))
+        panel.addWidget(self.store_model)
+        registry = QWidget()
+        panel = QVBoxLayout(registry)
+        form = QFormLayout()
+        panel.addLayout(form)
+        self.version, self.other = QComboBox(), QComboBox()
+        for title, box in (("Паспорт", self.version), ("Сравнить с", self.other)):
+            form.addRow(title, box)
+            box.currentIndexChanged.connect(self.show_model)
+        self.comparison = label()
+        panel.addWidget(self.comparison)
+        self.passport = grid("Сохранённая версия", ["Параметр", "Значение", "Вторая версия"])
+        self.passport.setColumnWidth(0, 245)
+        self.passport.setColumnWidth(1, 485)
+        panel.addWidget(self.passport)
+        self.restore = QPushButton("Подставить факторы этой версии в текущую выборку")
+        self.restore.clicked.connect(self.restore_model)
+        panel.addWidget(self.restore)
+        self.download = QPushButton("Выгрузить выбранный паспорт и прогнозы в XLSX…")
+        self.download.clicked.connect(lambda: parent.archive.window.guard(self.export_model))
+        panel.addWidget(self.download)
+        self.tabs.addTab(registry, "Реестр моделей")
+        self.refresh_models()
         self.hint = label()
         layout.addWidget(self.hint)
         self.tabs.currentChanged.connect(self.explain)
         self.explain()
         save = QPushButton("Сохранить расчёт и выборку в XLSX…")
+        self.tabs.currentChanged.connect(lambda: save.setVisible(self.tabs.currentWidget() is not registry))
         save.clicked.connect(lambda: parent.archive.window.guard(self.export))
         layout.addWidget(save)
         self.response.currentIndexChanged.connect(self.reset)
@@ -115,12 +141,15 @@ class FactorsDialog(QDialog):
             "Формулы и сводки NPK исключены. Сравнение описательное, независимость проверяет автор.",
             "Укажите X1 и X2 на предыдущей вкладке. Каждый вариант целиком исключается из обучения. "
             "MAE — средняя абсолютная ошибка, RMSE — корень из средней квадратичной ошибки. "
-            "Для переноса на новый участок нужна независимая проверка."
+            "Для переноса на новый участок нужна независимая проверка.",
+            "Реестр охватывает текущую редакцию архива. Здесь показаны сохранённые результаты. "
+            "Изменение факторов в окне не меняет паспорт."
         )[self.tabs.currentIndex()])
 
     def reset(self):
         self.nonnegative.blockSignals(True)
-        self.nonnegative.setChecked(self.response.currentData()[2] in ("ДДТ", "Урожайность", "Азот"))
+        self.nonnegative.setChecked(self.response.currentData()[2] in (
+            "ДДТ", "Урожайность", "Азот", "Сухой вес надземной части/корней"))
         self.nonnegative.blockSignals(False)
         for box, choices in zip(self.axes, factors.levels(self.groups[self.response.currentData()])):
             box.blockSignals(True)
@@ -153,8 +182,90 @@ class FactorsDialog(QDialog):
         else:
             self.verdict.setText(metrics["Проверка недоступна"])
         fill(self.predictions, self.forecasts)
+        self.store_model.setEnabled(bool(self.forecasts))
         fill(self.coefficients, self.notes)
         fill(self.cases, self.complete)
+
+    def refresh_models(self):
+        self.models = models.registry(self.analysis.path, self.analysis.data.digest)
+        for box in (self.version, self.other):
+            box.blockSignals(True)
+            box.clear()
+            if box is self.other:
+                box.addItem("Без сравнения")
+            for uid, data in self.models.items():
+                title = self.analysis.nodes[data["sample"]].title
+                box.addItem(f"{title} · {data['response'][2]} · {data['recorded'][:16]} · {uid[-8:]}", uid)
+            box.blockSignals(False)
+        self.download.setEnabled(bool(self.models))
+        self.show_model()
+
+    def save_model(self):
+        box = QDialog(self)
+        box.setWindowTitle("Новая версия модели")
+        form = QFormLayout(box)
+        author, assumptions, previous = QLineEdit(), QLineEdit(self.node.criteria), QComboBox()
+        previous.addItem("Новая модель")
+        for i, (uid, data) in enumerate(self.models.items()):
+            if data["sample"] == self.node.uid:
+                previous.addItem(self.version.itemText(i), uid)
+        form.addRow("Автор", author)
+        form.addRow("Методики и допущения", assumptions)
+        form.addRow("Продолжить версию", previous)
+        if accept(box, form):
+            uid = models.save(self.analysis.path, self.analysis.data.digest, self.node,
+                              self.response.currentData(), self.predictor_keys, self.nonnegative.isChecked(),
+                              author.text(), assumptions.text(), previous.currentData())
+            self.refresh_models()
+            self.version.setCurrentIndex(self.version.findData(uid))
+            self.tabs.setCurrentIndex(self.tabs.count()-1)
+
+    def restore_model(self):
+        data = self.models[self.version.currentData()]
+        for box, key in zip((self.response, *self.predictors), (data["response"], *data["predictors"])):
+            box.setCurrentIndex(next(i for i in range(box.count()) if box.itemData(i) == tuple(key)))
+        self.nonnegative.setChecked(data["nonnegative"])
+        self.tabs.setCurrentIndex(self.tabs.indexOf(self.store_model.parentWidget()))
+
+    def show_model(self):
+        self.restore.setEnabled(False)
+        if not self.models:
+            self.comparison.setText("Сохраните расчёт на вкладке «Проверка модели».")
+            return
+        data = self.models[self.version.currentData()]
+        node = self.analysis.nodes[data["sample"]]
+        self.details = [("ID модели", data["uid"]), ("Предыдущая версия", data["previous"]),
+                        ("Автор", data["author"]), ("Время UTC", data["recorded"]),
+                        ("Выборка", node.title), ("ID выборки", node.uid), ("SHA-256 архива", data["archive"]),
+                        ("SHA-256 состава", data["selection"]), ("Метод", data["method"]),
+                        ("Методики и допущения", data["assumptions"])]
+        self.details.extend(("Гипотеза", " · ".join(h)) for h in data["hypotheses"])
+        self.details.extend((name, " · ".join(key)) for name, key in
+                            zip(("Y", "X1", "X2"), (data["response"], *data["predictors"])))
+        comparison = []
+        try:
+            models.reproduce(node, data)
+            self.restore.setEnabled(node.uid == self.node.uid)
+            status = "Расчёт воспроизведён по сохранённой выборке."
+            if self.other.currentData():
+                other = self.models[self.other.currentData()]
+                models.reproduce(self.analysis.nodes[other["sample"]], other)
+                comparison = models.compare(data, other)
+                status = "Обе версии воспроизведены. Сравнение на одинаковых наблюдениях."
+        except ValueError as exc:
+            status = str(exc)
+        self.comparison.setText(status)
+        fill(self.passport, comparison + self.details + data["notes"])
+
+    def export_model(self):
+        data = self.models[self.version.currentData()]
+        node = self.analysis.nodes[data["sample"]]
+        name, _ = QFileDialog.getSaveFileName(self, "Паспорт модели", data["uid"]+".xlsx", "Excel (*.xlsx)")
+        if name:
+            model.export(Path(name if name.lower().endswith(".xlsx") else name+".xlsx"), data["archive"], node, [
+                ("Модель", ("Параметр", "Значение"), self.details + data["notes"]),
+                ("Полные записи", CASES, data["cases"]),
+                ("Проверка модели", PREDICTIONS, data["forecasts"])])
 
     def trace(self, entry, column):
         keys = self.report.keys[self.cells.indexOfTopLevelItem(entry)]
