@@ -91,13 +91,17 @@ def regression(groups, response, predictors):
         return notes + [("Разные материалы", "Выберите один материал для каждого показателя.")], cases
     if any(key[3] in ("", "Уточнить", None) for key in series_keys):
         notes.append(("Единицы измерения", "Есть неподтверждённые единицы измерения. Коэффициенты приведены в шкалах источников."))
-    y, x1, x2 = ([m[k][1] for k in common] for m in matched)
+    return notes + _fit(cases), cases
+
+
+def _fit(cases):
+    y, x1, x2 = ([row[i] for row in cases] for i in (3, 4, 5))
     if any(not stdev(col) for col in (y, x1, x2)):
-        return notes + [("Нет изменчивости", "Отклик или фактор постоянен. Проверьте диапазон значений.")], cases
+        return [("Нет изменчивости", "Отклик или фактор постоянен. Проверьте диапазон значений.")]
     r = correlation(x1, x2)
     denom = 1 - r*r
     if denom < 1e-10:
-        return notes + [("Зависимые факторы", "Выберите показатели без линейной зависимости.")], cases
+        return [("Зависимые факторы", "Выберите показатели без линейной зависимости.")]
     a, b = correlation(y, x1), correlation(y, x2)
     b1 = (a - r*b) / denom * stdev(y) / stdev(x1)
     b2 = (b - r*a) / denom * stdev(y) / stdev(x2)
@@ -105,12 +109,55 @@ def regression(groups, response, predictors):
     b0 = y_mean - b1*mean(x1) - b2*mean(x2)
     sse = fsum((v - (b0 + b1*u + b2*w))**2 for v, u, w in zip(y, x1, x2))
     r2 = 1 - sse / fsum((v - y_mean)**2 for v in y)
-    notes.extend([("Свободный член", b0), ("Коэффициент X1", b1), ("Коэффициент X2", b2),
-                  ("R² внутри выборки", r2), ("Корреляция X1 и X2", r),
-                  ("Остаточные степени свободы", len(cases) - 3),
-                  ("Интерпретация", "Описательная связь в исходных шкалах. Проверьте единицы измерения, методы и "
-                   "независимость. R² не оценивает точность на новом участке.")])
-    return notes, cases
+    return [("Свободный член", b0), ("Коэффициент X1", b1), ("Коэффициент X2", b2),
+            ("R² внутри выборки", r2), ("Корреляция X1 и X2", r),
+            ("Остаточные степени свободы", len(cases) - 3),
+            ("Интерпретация", "Описательная связь в исходных шкалах. Проверьте единицы измерения, методы и "
+             "независимость. R² не оценивает точность на новом участке.")]
+
+
+def evaluate(groups, response, predictors, *, nonnegative):
+    """Проверка с исключением целых вариантов на тех же полных тройках."""
+    notes, cases = regression(groups, response, predictors)
+
+    def unavailable(reason):
+        return notes + [("Проверка недоступна", reason)], cases, []
+
+    if "R² внутри выборки" not in dict(notes):
+        return unavailable(notes[-1][1])
+    if len({r[1] for r in cases}) != 1:
+        return unavailable("Оставьте один год.")
+    variants = sorted({r[2] for r in cases})
+    if len(variants) < 2:
+        return unavailable("Нужны разные варианты опыта.")
+    results = []
+    for variant in variants:
+        train = [r for r in cases if r[2] != variant]
+        if len(train) <= 3:
+            return unavailable(f"Без варианта «{variant}» осталось менее четырёх единиц.")
+        fit = dict(_fit(train))
+        if "Свободный член" not in fit:
+            return unavailable(f"Без варианта «{variant}» — {next(iter(fit))}.")
+        baseline = mean(r[3] for r in train)
+        for code, year, v, y, x1, x2, *_ in cases:
+            if v == variant:
+                pred = fit["Свободный член"] + fit["Коэффициент X1"]*x1 + fit["Коэффициент X2"]*x2
+                results.append((code, year, v, y, pred, baseline, abs(y-pred), abs(y-baseline)))
+    mae, base = (mean(r[i] for r in results) for i in (6, 7))
+    rmse, base_rmse = (mean(r[i]**2 for r in results)**0.5 for i in (6, 7))
+    negative = sum(r[4] < 0 for r in results)
+    reasons = []
+    if mae >= base:
+        reasons.append("MAE не ниже ошибки среднего")
+    if nonnegative and negative:
+        reasons.append("Есть недопустимые отрицательные прогнозы")
+    verdict = "Не рекомендована. " + ". ".join(reasons) if reasons else "Кандидат для независимой проверки"
+    notes.extend([("Решение", verdict), ("Исключено по очереди вариантов", len(variants)),
+                  ("MAE модели", mae), ("MAE среднего", base),
+                  ("RMSE модели", rmse), ("RMSE среднего", base_rmse),
+                  ("Требуется Y ≥ 0", "да" if nonnegative else "нет"),
+                  ("Отрицательных прогнозов", negative)])
+    return notes, cases, results
 
 
 def contrast(means, point, reference, axes):

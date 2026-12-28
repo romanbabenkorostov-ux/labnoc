@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
                                QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
 from . import sfedu_analysis as model, sfedu_factors as factors
@@ -10,6 +10,8 @@ from .sfedu_analysis_dialog import label
 from .sfedu_dialog import navigation, grid, item
 
 CASES = ("Шифр", "Год", "Вариант", "Y", "X1", "X2", "Адрес Y", "Адрес X1", "Адрес X2")
+PREDICTIONS = ("Шифр", "Год", "Исключённый вариант", "Факт", "Прогноз", "Среднее обучения",
+               "|Ошибка модели|", "|Ошибка среднего|")
 
 
 def fill(table, rows):
@@ -82,6 +84,16 @@ class FactorsDialog(QDialog):
         self.cases = grid("Полные записи", CASES)
         panel.addWidget(self.cases)
         self.tabs.addTab(regression, "Два количественных фактора")
+        validation = QWidget()
+        panel = QVBoxLayout(validation)
+        self.nonnegative = QCheckBox("Отрицательные значения отклика физически невозможны")
+        panel.addWidget(self.nonnegative)
+        self.verdict = label()
+        panel.addWidget(self.verdict)
+        self.predictions = grid("Прогнозы по исключённым вариантам", PREDICTIONS)
+        panel.addWidget(self.predictions)
+        self.tabs.addTab(validation, "Проверка модели")
+        self.nonnegative.toggled.connect(self.fit)
         self.hint = label()
         layout.addWidget(self.hint)
         self.tabs.currentChanged.connect(self.explain)
@@ -100,10 +112,16 @@ class FactorsDialog(QDialog):
             "Совпадение требует общего шифра сосуда или делянки, года и варианта. "
             "Повторяющиеся ключи исключаются. Это попарная проверка, а не число полных троек.",
             "Только однозначные числовые записи с шифром сосуда или делянки, годом и вариантом. "
-            "Формулы и сводки NPK исключены. Сравнение описательное, независимость проверяет автор."
+            "Формулы и сводки NPK исключены. Сравнение описательное, независимость проверяет автор.",
+            "Укажите X1 и X2 на предыдущей вкладке. Каждый вариант целиком исключается из обучения. "
+            "MAE — средняя абсолютная ошибка, RMSE — корень из средней квадратичной ошибки. "
+            "Для переноса на новый участок нужна независимая проверка."
         )[self.tabs.currentIndex()])
 
     def reset(self):
+        self.nonnegative.blockSignals(True)
+        self.nonnegative.setChecked(self.response.currentData()[2] in ("ДДТ", "Урожайность", "Азот"))
+        self.nonnegative.blockSignals(False)
         for box, choices in zip(self.axes, factors.levels(self.groups[self.response.currentData()])):
             box.blockSignals(True)
             box.clear()
@@ -123,7 +141,18 @@ class FactorsDialog(QDialog):
 
     def fit(self):
         self.predictor_keys = [b.currentData() for b in self.predictors if b.currentData()]
-        self.notes, self.complete = factors.regression(self.groups, self.response.currentData(), self.predictor_keys)
+        self.notes, self.complete, self.forecasts = factors.evaluate(
+            self.groups, self.response.currentData(), self.predictor_keys,
+            nonnegative=self.nonnegative.isChecked())
+        metrics = dict(self.notes)
+        if self.forecasts:
+            self.verdict.setText(f"{metrics['Решение']} · MAE модели {metrics['MAE модели']:.5g}, "
+                                 f"среднего {metrics['MAE среднего']:.5g} · "
+                                 f"RMSE модели {metrics['RMSE модели']:.5g}, среднего {metrics['RMSE среднего']:.5g} · "
+                                 f"отрицательных прогнозов {metrics['Отрицательных прогнозов']}")
+        else:
+            self.verdict.setText(metrics["Проверка недоступна"])
+        fill(self.predictions, self.forecasts)
         fill(self.coefficients, self.notes)
         fill(self.cases, self.complete)
 
@@ -155,5 +184,6 @@ class FactorsDialog(QDialog):
             ("Сочетания", factors.HEADERS, self.report.groups),
             ("Совместные измерения", factors.COVERAGE, self.report.coverage),
             ("Модель", ("Параметр", "Значение"), self.notes),
-            ("Полные записи", CASES, self.complete)])
+            ("Полные записи", CASES, self.complete),
+            ("Проверка модели", PREDICTIONS, self.forecasts)])
         self.summary.setText(f"Сохранено · {path}")
