@@ -11,6 +11,50 @@ def record(name, value, code, year=2025, variant="К", material="почва"):
 
 
 class Factors(TestCase):
+    def test_variant_validation(self):
+        data = {}
+        for i in range(9):
+            x, z = divmod(i, 3)
+            for name, value in (("Y", 1+2*x+z), ("X", x), ("Z", z)):
+                data[1, "Лист", name+str(i)] = record(name, value, i, variant=str(x))
+        groups = factors.series(data)
+        y, x, z = groups
+
+        def check(nonnegative=True):
+            notes, _, rows = factors.evaluate(groups, y, (x, z), nonnegative=nonnegative)
+            return dict(notes), rows
+
+        metrics, rows = check()
+        self.assertEqual(len(rows), 9)
+        for row in rows:
+            self.assertEqual(row[5], [5, 4, 3][int(row[2])])
+            self.assertAlmostEqual(row[3], row[4])
+        self.assertAlmostEqual(metrics["RMSE модели"], 0)
+        self.assertTrue(metrics["Решение"].startswith("Кандидат"))
+        for i in range(9):
+            groups[y][1, "Лист", "Y"+str(i)] = record("Y", (0, 1, 3)[i//3], i, variant=str(i//3))
+        metrics, rows = check()
+        self.assertEqual(metrics["Отрицательных прогнозов"], 3)
+        self.assertLess(metrics["MAE модели"], metrics["MAE среднего"])
+        self.assertTrue(metrics["Решение"].startswith("Не рекомендована"))
+        self.assertTrue(check(False)[0]["Решение"].startswith("Кандидат"))
+        for i in range(9):
+            groups[y][1, "Лист", "Y"+str(i)] = record("Y", (0, 3, 0)[i//3], i, variant=str(i//3))
+        metrics, rows = check(False)
+        self.assertIn("Нет изменчивости", metrics["Проверка недоступна"])
+        self.assertFalse(rows)
+        for i in range(9):
+            groups[y][1, "Лист", "Y"+str(i)] = record("Y", (0, 3, 1)[i//3], i, variant=str(i//3))
+        metrics, rows = check(False)
+        self.assertGreater(metrics["MAE модели"], metrics["MAE среднего"])
+        self.assertTrue(metrics["Решение"].startswith("Не рекомендована"))
+        for i in range(6):
+            groups[z][1, "Лист", "Z"+str(i)] = record("Z", i//3, i, variant=str(i//3))
+        metrics, rows = check()
+        self.assertEqual(rows, [])
+        self.assertIn("Зависимые факторы", metrics["Проверка недоступна"])
+        self.assertNotIn("MAE модели", metrics)
+
     def test_interactions(self):
         records = {}
         for i, j, k in product(range(2), repeat=3):
