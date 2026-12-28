@@ -14,6 +14,60 @@ from labnoc import sfedu_analysis as model, sfedu_archive as archive, workspace_
 
 
 class Analysis(unittest.TestCase):
+    def test_model_registry(self):
+        from labnoc import sfedu_factors as factors, sfedu_models as models
+        from checks.verify_sfedu_factors import record
+        entries = []
+        for i in range(9):
+            x, z = divmod(i, 3)
+            for name, value in (("Y", 1+2*x+z), ("X", x), ("Z", z)):
+                addr = name+str(i+1)
+                row = list(record(name, value, i, variant=str(x)))
+                row[10] = addr
+                entries.append(((1, "Лист", addr), row))
+        sample = pair.uuid7()
+        digest = self.data.digest
+        with closing(pair.connect(self.path)) as db, db:
+            db.execute("INSERT INTO sfedu_analysis VALUES (?,?,?,?,?,?,?)",
+                       (sample, digest, "Опыт", "Автор", "2026", "Тест", pair.dumps(entries)))
+        hypothesis = model.save(self.path, self.data, "Вопрос", "Автор", "Условие")
+        model.connect(self.path, digest, hypothesis, sample, "Недостаточно данных", [], "Автор", "Тест")
+        node = self.read()[0][sample]
+        y, x, z = factors.series(model.snapshot(node))
+        def save(previous=None):
+            return models.save(self.path, digest, node, y, (x, z), True, "Автор", "Тест", previous)
+        with self.assertRaises(ValueError):
+            save("нет")
+        first = save()
+        second = save(first)
+        with closing(pair.connect(self.path)) as db:
+            for sql in ("UPDATE sfedu_models SET author='А'", "DELETE FROM sfedu_models"):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute(sql)
+        target = pair.discover(self.root / "copy")
+        pair.merge(target, self.path)
+        versions = models.registry(target, digest)
+        a, b = versions[first], versions[second]
+        self.assertEqual(len(versions), 2)
+        self.assertEqual(b["previous"], first)
+        self.assertEqual(a["hypotheses"][0][0], hypothesis)
+        with closing(pair.connect(target, True)) as db:
+            restored = model.graph(db, digest)[0][sample]
+        models.reproduce(restored, a)
+        for mae in models.compare(a, b)[0][1:]:
+            self.assertAlmostEqual(mae, 0)
+        b["forecasts"][0][4] += 1e-14
+        models.reproduce(restored, b)
+        b["forecasts"][0][4] += 0.1
+        with self.assertRaises(ValueError):
+            models.reproduce(restored, b)
+        for change in (dict(response=b["predictors"][0]), dict(nonnegative=False),
+                       dict(cases=b["cases"][:-1])):
+            with self.assertRaises(ValueError):
+                models.compare(a, dict(b, **change))
+        with self.assertRaises(ValueError):
+            models.reproduce(restored, dict(a, forecasts=[]))
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
