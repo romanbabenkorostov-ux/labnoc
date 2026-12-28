@@ -29,7 +29,7 @@ def export(path, batch, scale):
         args = (batch, scale)
         record = db.execute("SELECT title,unit FROM odses_scale WHERE batch=? AND id=?", args).fetchone()
         if not record or not record["title"] or not record["unit"]:
-            raise ValueError("Проверьте редакцию, код шкалы, название и единицу")
+            raise ValueError("Проверьте редакцию, код шкалы, название и единицу измерения")
         steps = {s["id"]: dict(type="ScaleStep", key=s["id"], position=s["ord"], label=s["label"],
                                **bounds(s), thresholds=[]) for s in db.execute(
             "SELECT * FROM odses_scale_step WHERE batch=? AND scale_id=? ORDER BY ord", args)}

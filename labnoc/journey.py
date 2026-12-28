@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QPushButton, QS
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from . import equipment, odses_dialog, odses_exchange as exchange, odses_profiles as profiles, user_guide
-from . import method_dialog, method_drafts, pilot_records
+from . import method_dialog, method_drafts, pilot_records, menu_help
 
 
 STYLE = """
@@ -102,7 +102,9 @@ def answer(title, detail, topic, run):
     button = QPushButton()
     button.setObjectName("answer")
     button.setAccessibleName(title)
-    button.setAccessibleDescription(detail)
+    example, context = menu_help.CHOICES[title]
+    button.setAccessibleDescription(detail + " " + context + " Пример · " + example)
+    button.setToolTip(menu_help.tip(detail, example, context))
     button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
     button.setMinimumHeight(116)
     row = QHBoxLayout(button)
@@ -153,7 +155,8 @@ def routes(w):
             ("У меня свой вопрос", "Указать показатель и условия. Если данных нет, останется черновик.", search),
             ("На предыдущем опыте", "Выбрать вариант и сравнить его с другими опытами.", open_section(profiles.SECTION)),
             ("Есть сохранённый поиск", "Продолжить работу с запросом или черновиком.", open_section(profiles.HISTORY)),
-            ("Задание уже выдано", "Открыть результаты задания или сохранить план с книгой.", open_section(exchange.ORDERS))]),
+            ("Задание уже выдано", "Открыть результаты задания или сохранить план с книгой.", open_section(exchange.ORDERS)),
+            ("Запрос от коллег", "Открыть карточку, выбрать показатель и взять согласованный запрос в работу.", lambda: w.colleague_file())]),
         "results": ("Где сейчас результаты?", "Для возврата используйте базу, в которой выдали задание.", [
             ("В XLSX или HTML ODSES", "Проверить задание или возврат. Для записи потребуется подтверждение.", lambda: w.check_book(guided=True)),
             ("Уже в базе", "Открыть результаты, записать вывод или сохранить отчёт HTML.", open_section(exchange.RETURNS)),
@@ -164,7 +167,7 @@ def routes(w):
             ("Загрузить из Excel", "Проверить заполненный справочник или подробный бланк.", lambda: method_dialog.collect(w, True)),
             ("Посмотреть пример", "Сохранить HTML с демоданными и встроенной книгой.", lambda: user_guide.export_demo(w, QUrl("demo:html"))),
             ("Заполнить бланк", "Сохранить XLSX. На листе «Справочник» начните со строки 7.", lambda: user_guide.export_demo(w, QUrl("demo:xlsx"))),
-            ("Найти методику", "Сверить название, показатель, документ и единицу.", open_section("ODSES · Методики")),
+            ("Найти методику", "Сверить название, показатель, документ и единицу измерения.", open_section("ODSES · Методики")),
             ("Мои черновики", "Просмотреть записи и выгрузить выборку для согласования.", open_section(method_drafts.SECTION)),
             ("Подобрать приборы", "Открыть опыты и указать организацию на дату измерений.", open_section(equipment.PASSPORTS)),
             ("Вопросы авторам", "Сверить недостающие сведения и разночтения.", open_section("ODSES · Вопросы авторам"))]),
@@ -198,6 +201,13 @@ class Questions(QScrollArea):
         intro.addWidget(text(step.get(topic, "ШАГ 2   /   УТОЧНЕНИЕ"), "step"))
         intro.addWidget(text(title, "title"))
         intro.addWidget(text(hint, "hint"))
+        if topic in ("find", "plan", "results", "methods"):
+            from .sfedu_practice import ROUTES, launch
+            train = QPushButton("Тренажёр Ф2 · " + ROUTES[topic])
+            train.setObjectName("primary")
+            train.setToolTip(menu_help.training(topic))
+            train.clicked.connect(lambda: self.window.guard(lambda: launch(self.window, topic)))
+            intro.addWidget(train, 0, Qt.AlignLeft)
         header.addLayout(intro, 1)
         self.art = drawing(FIELD, 330, 142)
         self.art.setVisible(self.width() >= 920 and topic != "methods")
@@ -227,4 +237,4 @@ class Questions(QScrollArea):
         if active:
             self.window.activateWindow()
         grid.itemAt(0).widget().setFocus()
-        self.window.back.setVisible(topic != "home")
+        self.window.back.show()

@@ -13,7 +13,7 @@ def show(window):
     fields={}
     for key,label in (("entity","Сущность / вещество *"),("environment","Среда / почва *"),
                       ("indicator","Исследуемый показатель *"),("description","Описание задачи"),
-                      ("basis","Обоснование"),("hypothesis","Проверяемая гипотеза"),("unit","Единица"),
+                      ("basis","Обоснование"),("hypothesis","Проверяемая гипотеза"),("unit","Единица измерения"),
                       ("method","Метод или прибор"),("sample","Проба или серия"),("control","Контроль"),
                       ("site","Участок / точка"),("investigator","Требуемая роль исполнителя"),
                       ("project_code","Проект CCA"),("method_code","Код метода CCA"),("analyte_code","Код показателя CCA")):

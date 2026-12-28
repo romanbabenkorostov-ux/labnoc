@@ -71,7 +71,7 @@ def condition(parent, field, planning):
     layout.addRow("Что сделать?", mode)
     value = QLineEdit()
     value.setPlaceholderText("Например, 0–20 см")
-    layout.addRow("Значение с единицей", value)
+    layout.addRow("Значение с единицей измерения", value)
     stage = QLineEdit()
     stage.setPlaceholderText("Например, до посева")
     layout.addRow("Когда (необязательно)", stage)
@@ -280,7 +280,7 @@ def form(window, title, labels, initial, action):
         if initial and "method" in keys:
             methods = method_picker(window, fields)
             if methods:
-                layout.insertRow(2, "Метод, показатель и единица", methods)
+                layout.insertRow(2, "Метод, показатель и единица измерения", methods)
 
         if not initial and i == 1:
             with closing(pair.connect(window.path, True)) as db:
@@ -727,13 +727,22 @@ def issue(window):
     if index < 0:
         raise ValueError("Выберите строку поиска")
     row = window.visible[index]
-    initial = exchange.draft(window.path, row)
+    return issue_request(window, row[-1], initial=exchange.draft(window.path, row))
+
+
+def issue_request(window, search_id, *, initial, training=False):
+    from PySide6.QtWidgets import QMessageBox
+    template = initial
     while True:
         fields = form(window, "Задание ODSES 4.1", exchange.FIELDS, initial, "Выпустить XLSX")
         if not fields:
             return
         try:
-            plan = exchange.prepare(window.path, row[-1], fields)
+            plan = exchange.prepare(window.path, search_id, fields)
+            if training and (fields["use_matrix"] or any(plan[k] != template[k] for k in
+                             ("indicator", "unit", "environment", "variants", "plots", "parallels"))):
+                QMessageBox.warning(window, "Учебный опыт", "Оставьте два варианта, три делянки, одну параллель и заданные показатель, объект и единицу измерения. Матрицу не включайте.")
+                continue
             if fields["use_matrix"]:
                 from .odses_matrix_dialog import show
                 if show(window, plan):
@@ -741,15 +750,16 @@ def issue(window):
                 initial = fields
                 continue
             else:
-                folder = QFileDialog.getExistingDirectory(window, "Папка для задания")
+                folder = QFileDialog.getExistingDirectory(window, "Папка для задания", str(getattr(window, "lesson_folder", "")))
                 if not folder:
                     return
                 path = exchange.issue_plan(window.path, plan, Path(folder))
         except ValueError as exc:
-            from PySide6.QtWidgets import QMessageBox
             QMessageBox.warning(window, "Проверка задания", str(exc))
             initial = fields
             continue
+        if training:
+            return path
         window.query.clear()
         window.section.setCurrentText(exchange.ORDERS)
         window.query.setText(path.stem)

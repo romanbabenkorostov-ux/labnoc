@@ -57,7 +57,7 @@ class Archive:
             if not ({"sources", "questions", "zg_values"} <= tables or
                     {"sources", "questions", "sfedu28"} <= tables or
                     {"sources", "points", "npk_links", "questions", "model_values"} <= tables):
-                raise ValueError("Нужен архив со связями NPK и данными для модели от 24.12.2026")
+                raise ValueError("В этом файле нет архива опытов ЮФУ. Рабочие и учебные базы SQLite открываются через меню «Данные».")
             if db.execute("PRAGMA integrity_check").fetchone() != ("ok",) or db.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("Нарушена целостность архива ЮФУ")
             self.questions = list(db.execute("SELECT id,topic,question FROM questions ORDER BY id"))
@@ -120,7 +120,7 @@ class Archive:
                 raise ValueError("Лишние записи Зернограда")
             return
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='measurement_units'").fetchone():
-            from .sfedu_dec25 import REPORTS, measurements
+            from .sfedu_dec25 import REPORTS, measurements, summary_only
             reports = all(s in self.sources and pair.digest(self.sources[s][1]) == h
                           for s, h in REPORTS.items())
             actual = set(db.execute("""SELECT source,sheet,addr,variant,year_label,object,rep,
@@ -137,13 +137,13 @@ class Archive:
                 table = entry[9]
                 if label is None and table == 11:
                     self.remarks[key] = "повтор показателя у двух органов"
-                elif table in (6, 8, 12) or (table == 11 and key[1].startswith("Мод с почвой Бат")):
+                elif summary_only(key[1], table):
                     self.remarks[key] = "только n1, уточнить уровень"
                 elif "КОК" in indicator:
                     self.remarks[key] = "КОК в книге, КОЕ в записке"
                 if reports and table == 11 and indicator.startswith("Высота"):
                     self.units[key] = "мм (записка) / см (отчёт)"
-                    self.remarks[key] = (self.remarks.get(key, "") + " · уточнить единицу").strip(" ·")
+                    self.remarks[key] = (self.remarks.get(key, "") + " · уточнить единицу измерения").strip(" ·")
                 if reports and label is None and table == 7 and variant == "К" and obj.lower() == "ризосфера":
                     self.remarks[key] = "в табл. раздела 3.2 — н/о, проверить контроль"
                 if label is None:
@@ -236,10 +236,14 @@ class Archive:
         return target
 
 
-def receive(path, source):
+def receive(path, source, confirm=None):
+    if source.samefile(path):
+        raise ValueError("Выбрана текущая рабочая база. Она уже открыта.")
     with source.open("rb") as stream:
         raw = stream.read(MAX_SIZE + 1)
     archive = Archive(raw)
+    if confirm is not None and not confirm():
+        return None
     with closing(pair.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         stored = db.execute("SELECT content FROM sfedu_archive WHERE digest=?", (archive.digest,)).fetchone()

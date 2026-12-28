@@ -57,9 +57,9 @@ def environment(rows, required, axes, issues):
         units = {u for u in (r["unit"], r["value_unit"], r["standard_unit"]) if u}
         unit = r["unit"] or r["value_unit"] or ""
         if not r["source_kind"] or (r["value_type"] in ("quantity", "interval") and not unit):
-            issues.add("R1 · источник или единица — " + label)
+            issues.add("R1 · источник или единица измерения — " + label)
         if len(units) > 1:
-            issues.add("R8 · разные единицы — " + label)
+            issues.add("R8 · разные единицы измерения — " + label)
         if mode == "varied":
             if r["factor_id"] not in axes:
                 issues.add("R2 · нет оси — " + label)
@@ -160,7 +160,7 @@ def profiles(db):
         WHERE (t.unit IS NOT NULL AND o.unit IS NOT t.unit)
            OR (f.intent_unit IS NOT NULL AND o.unit IS NOT f.intent_unit)
     """):
-        cell_issues[r["batch"], r["design_cell_id"]].add("R8 · единица " + r["response_term_id"])
+        cell_issues[r["batch"], r["design_cell_id"]].add("R8 · единица измерения " + r["response_term_id"])
     results = {}
     for c in db.execute("""
         SELECT c.*,e.code AS experiment,e.method_set_id FROM odses_design_cell c
@@ -229,7 +229,7 @@ def register_questions(db, batch):
     for (experiment, kind), entries in grouped.items():
         if kind == "methods":
             question = (f"Для {len(entries)} ячеек нет перечня обязательных условий. "
-                        "Укажите редакцию методики, обязательные условия, единицы и основание для каждого этапа.")
+                        "Укажите редакцию методики, обязательные условия, единицы измерения и основание для каждого этапа.")
         else:
             question = "Какие условия следует учитывать в исходном профиле? " + " | ".join(sorted(entries))
         db.execute("""INSERT INTO odses_review_question
@@ -364,7 +364,7 @@ def search(path, reference, indicator, *, primary_only=False):
         uid = pair.uuid7()
         db.execute("INSERT INTO observation_search VALUES (?,?,?,?,?)",
                    (uid, datetime.now(timezone.utc).isoformat(), None, pair.dumps(criteria), pair.dumps(snapshot)))
-        if not rows:
+        if not rows or selected.get("incoming"):
             db.execute("INSERT INTO assignment_draft(id,search_id,created) VALUES (?,?,?)",
                        (pair.uuid7(), uid, datetime.now(timezone.utc).isoformat()))
     return uid, rows
@@ -385,6 +385,10 @@ def history(db):
         if request.get("primary_only"):
             label = "Только первичные · " + label
         rows = data["observations"] or [["Нет данных · черновик"] + [""] * (len(RESULTS)-1)]
+        if data["profile"].get("incoming"):
+            issued = db.execute("SELECT id FROM odses_order WHERE search_id=? LIMIT 1", (uid,)).fetchone()
+            status = "Задание выдано" if issued else "Входящий запрос · черновик"
+            rows = [[status] + [""] * (len(RESULTS)-1)] + data["observations"]
         for row in rows:
             if len(row) == len(RESULTS) - 1:
                 row.append("Не указан")
