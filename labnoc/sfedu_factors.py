@@ -60,11 +60,7 @@ def coverage(groups, response):
             for key, c in counts.items()]
 
 
-def regression(groups, response, predictors):
-    """Два количественных фактора. Решение нормальных уравнений в стандартизованной шкале."""
-    series_keys = (response, *predictors)
-    if len(predictors) != 2 or len(set(series_keys)) != 3:
-        return [("Выбор", "Выберите два разных показателя, отличных от отклика.")], []
+def matched_rows(groups, series_keys):
     matched = []
     notes = []
     for key in series_keys:
@@ -79,19 +75,34 @@ def regression(groups, response, predictors):
     common = sorted(set(matched[0]).intersection(*matched[1:]))
     cases = [(*k, *(m[k][1] for m in matched), *(m[k][10] for m in matched)) for k in common]
     notes.append(("Полных совпадений", len(cases)))
+    return notes, cases, matched, common
+
+
+def regression(groups, response, predictors):
+    """Расчёт паспортов первой версии."""
+    series_keys = (response, *predictors)
+    if len(predictors) != 2 or len(set(series_keys)) != 3:
+        return [("Выбор", "Выберите два разных показателя, отличных от отклика.")], []
+    notes, cases, matched, common = matched_rows(groups, series_keys)
     if len(cases) <= 3:
         notes.append(("Расчёт недоступен", "Для трёх параметров нужна хотя бы одна остаточная степень свободы. "
                       "Проверьте шифры, годы, варианты и отберите по одному материалу на показатель."))
         return notes, cases
-    if len({k[0] for k in common}) != len(common):
-        return notes + [("Повторные наблюдения", "Оставьте один срок и вариант на каждую единицу.")], cases
-    if len({k[0].split(" · ")[0] for k in common}) > 1:
-        return notes + [("Разный масштаб", "Отберите сосуды или делянки отдельно.")], cases
-    if any(len({m[k][5] for k in common}) != 1 for m in matched):
-        return notes + [("Разные материалы", "Выберите один материал для каждого показателя.")], cases
+    issue = sample_issue(matched, common)
+    if issue:
+        return notes + [issue], cases
     if any(key[3] in ("", "Уточнить", None) for key in series_keys):
         notes.append(("Единицы измерения", "Есть неподтверждённые единицы измерения. Коэффициенты приведены в шкалах источников."))
     return notes + _fit(cases), cases
+
+
+def sample_issue(matched, common):
+    if len({k[0] for k in common}) != len(common):
+        return "Повторные наблюдения", "Оставьте один срок и вариант на каждую единицу."
+    if len({k[0].split(" · ")[0] for k in common}) > 1:
+        return "Разный масштаб", "Отберите сосуды или делянки отдельно."
+    if any(len({m[k][5] for k in common}) != 1 for m in matched):
+        return "Разные материалы", "Выберите один материал для каждого показателя."
 
 
 def _fit(cases):
@@ -143,6 +154,10 @@ def evaluate(groups, response, predictors, *, nonnegative):
             if v == variant:
                 pred = fit["Свободный член"] + fit["Коэффициент X1"]*x1 + fit["Коэффициент X2"]*x2
                 results.append((code, year, v, y, pred, baseline, abs(y-pred), abs(y-baseline)))
+    return validation_report(notes, cases, results, nonnegative)
+
+
+def validation_report(notes, cases, results, nonnegative):
     mae, base = (mean(r[i] for r in results) for i in (6, 7))
     rmse, base_rmse = (mean(r[i]**2 for r in results)**0.5 for i in (6, 7))
     negative = sum(r[4] < 0 for r in results)
@@ -152,7 +167,7 @@ def evaluate(groups, response, predictors, *, nonnegative):
     if nonnegative and negative:
         reasons.append("Есть недопустимые отрицательные прогнозы")
     verdict = "Не рекомендована. " + ". ".join(reasons) if reasons else "Кандидат для независимой проверки"
-    notes.extend([("Решение", verdict), ("Исключено по очереди вариантов", len(variants)),
+    notes.extend([("Решение", verdict), ("Исключено по очереди вариантов", len({r[2] for r in results})),
                   ("MAE модели", mae), ("MAE среднего", base),
                   ("RMSE модели", rmse), ("RMSE среднего", base_rmse),
                   ("Требуется Y ≥ 0", "да" if nonnegative else "нет"),
