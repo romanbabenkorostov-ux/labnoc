@@ -40,6 +40,8 @@ class Analysis(unittest.TestCase):
             save("нет")
         first = save()
         second = save(first)
+        one, two = [models.save(self.path, digest, node, y, keys, True, "Автор", "Проверка",
+                                options=dict(nested=False, phase="")) for keys in ((x,), (x, z))]
         with closing(pair.connect(self.path)) as db:
             for sql in ("UPDATE sfedu_models SET author='А'", "DELETE FROM sfedu_models"):
                 with self.assertRaises(sqlite3.IntegrityError):
@@ -48,12 +50,15 @@ class Analysis(unittest.TestCase):
         pair.merge(target, self.path)
         versions = models.registry(target, digest)
         a, b = versions[first], versions[second]
-        self.assertEqual(len(versions), 2)
+        self.assertEqual(len(versions), 4)
         self.assertEqual(b["previous"], first)
         self.assertEqual(a["hypotheses"][0][0], hypothesis)
         with closing(pair.connect(target, True)) as db:
             restored = model.graph(db, digest)[0][sample]
         models.reproduce(restored, a)
+        models.reproduce(restored, versions[one])
+        models.reproduce(restored, versions[two])
+        self.assertGreater(models.compare(versions[one], versions[two])[0][1], 0)
         for mae in models.compare(a, b)[0][1:]:
             self.assertAlmostEqual(mae, 0)
         b["forecasts"][0][4] += 1e-14

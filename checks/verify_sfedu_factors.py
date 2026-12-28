@@ -3,6 +3,7 @@ from itertools import product
 from unittest import TestCase
 
 from labnoc import sfedu_factors as factors
+from labnoc import sfedu_regression as regression
 
 
 def record(name, value, code, year=2025, variant="К", material="почва"):
@@ -11,6 +12,47 @@ def record(name, value, code, year=2025, variant="К", material="почва"):
 
 
 class Factors(TestCase):
+    def test_constructor(self):
+        data = {}
+        for i in range(18):
+            x, z, w = i%5, i%3, i%7
+            for name, value in (("Y", 7+2*x-z+4*w), ("X", x), ("Z", z), ("W", w)):
+                addr = name+str(i+1)
+                row = list(record(name, value, i, variant=str(i//3), material="Колошение · 0-20"))
+                row[10] = addr
+                data[1, "Лист", addr] = row
+        groups = factors.series(data)
+        y, x, z, w = groups
+
+        def check(*keys, nested=False, phase=""):
+            notes, _, rows = regression.evaluate(groups, y, keys, nonnegative=True, nested=nested, phase=phase)
+            return dict(notes), rows
+
+        self.assertEqual(len(check(x)[1]), 18)
+        metrics, rows = check(x, z, w)
+        self.assertEqual((metrics["Ранг с константой"], metrics["Остаточные степени свободы"]), (4, 14))
+        self.assertAlmostEqual(metrics["Коэффициент X3"], 4)
+        self.assertAlmostEqual(metrics["MAE модели"], 0)
+        self.assertEqual(len(rows), 18)
+        self.assertFalse(check(y, x)[1])
+        self.assertIn("позже", check(x, phase="Кущение")[0]["Проверка недоступна"])
+        self.assertFalse(check(x, x)[1])
+        # Изменение Y исключённого варианта не влияет на подбор и прогноз для него.
+        original, before = check(x, z, w, nested=True)
+        for r in groups[y].values():
+            if r[4] == "0":
+                r[1] += 100
+        after, revised = check(x, z, w, nested=True)
+        key = "Без варианта «0» · первых факторов"
+        self.assertEqual(original[key], after[key])
+        self.assertEqual([r[4:6] for r in before[:3]], [r[4:6] for r in revised[:3]])
+        for i, r in enumerate(groups[w].values()):
+            r[1] = 2*(i%5)
+        self.assertIn("зависимые", check(x, w)[0]["Проверка недоступна"])
+        for r in groups[x].values():
+            r[12] = "=Y1*2"
+        self.assertFalse(check(x)[1])
+
     def test_variant_validation(self):
         data = {}
         for i in range(9):

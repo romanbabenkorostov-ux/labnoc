@@ -3,13 +3,18 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
-                               QLineEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
+                               QLineEdit, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
 
 from . import sfedu_analysis as model, sfedu_factors as factors, sfedu_models as models
+from . import sfedu_regression
 from .sfedu_analysis_dialog import accept, label
 from .sfedu_dialog import navigation, grid, item
 
-CASES = ("Шифр", "Год", "Вариант", "Y", "X1", "X2", "Адрес Y", "Адрес X1", "Адрес X2")
+def case_headers(count):
+    variables = ["Y", *(f"X{i+1}" for i in range(count))]
+    return ["Шифр", "Год", "Вариант", *variables, *("Адрес "+v for v in variables)]
+
+
 PREDICTIONS = ("Шифр", "Год", "Исключённый вариант", "Факт", "Прогноз", "Среднее обучения",
                "|Ошибка модели|", "|Ошибка среднего|")
 
@@ -64,26 +69,42 @@ class FactorsDialog(QDialog):
         self.tabs.addTab(self.coverage, "Совместные измерения")
         regression = QWidget()
         panel = QVBoxLayout(regression)
-        form = QFormLayout()
-        panel.addLayout(form)
-        self.predictors = [QComboBox(), QComboBox()]
-        for n, box in enumerate(self.predictors, 1):
-            box.addItem("Выберите количественный фактор")
-            form.addRow(f"X{n}", box)
         for key in sorted(self.groups):
             book, sheet, indicator, unit = key
-            for box in (self.response, *self.predictors):
-                box.addItem(f"{indicator} · {unit} · {sheet} · {book}", key)
-        for box in self.predictors:
-            box.currentIndexChanged.connect(self.fit)
-        self.coefficients = grid("Модель", ["Y = b₀ + b₁X1 + b₂X2", "Результат"])
+            self.response.addItem(f"{indicator} · {unit} · {sheet} · {book}", key)
+        controls = QHBoxLayout()
+        panel.addLayout(controls)
+        self.phase = QComboBox()
+        self.phase.setAccessibleName("Фаза прогноза")
+        self.phase.addItem("Фаза по отклику", "")
+        for phase in sfedu_regression.PHASES:
+            self.phase.addItem(phase, phase)
+        self.phase.currentIndexChanged.connect(self.fit)
+        self.nested = QCheckBox("Подбирать число первых факторов по MAE")
+        self.nested.toggled.connect(self.fit)
+        controls.addWidget(self.phase)
+        controls.addWidget(self.nested)
+        self.predictors = []
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(QWidget())
+        self.inputs = QFormLayout(scroll.widget())
+        panel.addWidget(scroll)
+        self.add = QPushButton("Добавить X")
+        self.remove = QPushButton("Убрать последний X")
+        controls.addWidget(self.add)
+        controls.addWidget(self.remove)
+        self.add.clicked.connect(lambda: self.resize_inputs(len(self.predictors)+1))
+        self.remove.clicked.connect(lambda: self.resize_inputs(len(self.predictors)-1))
+        self.resize_inputs(min(2, max(1, len(self.groups)-1)))
+        self.coefficients = grid("Модель", ["Параметр", "Результат"])
         self.coefficients.setColumnWidth(0, 365)
         self.coefficients.setUniformRowHeights(False)
         self.coefficients.setWordWrap(True)
         panel.addWidget(self.coefficients)
-        self.cases = grid("Полные записи", CASES)
+        self.cases = grid("Полные записи", case_headers(0))
         panel.addWidget(self.cases)
-        self.tabs.addTab(regression, "Два количественных фактора")
+        self.tabs.addTab(regression, "Конструктор модели")
         validation = QWidget()
         panel = QVBoxLayout(validation)
         self.nonnegative = QCheckBox("Отрицательные значения отклика физически невозможны")
@@ -136,10 +157,10 @@ class FactorsDialog(QDialog):
             "Δ = среднее минус база в том же году и материале. Взаимодействия — разности разностей. "
             "Прочерк означает, что сравнение не определено. Двойной щелчок откроет первую ячейку группы.",
             "Совпадение требует общего шифра сосуда или делянки, года и варианта. "
-            "Повторяющиеся ключи исключаются. Это попарная проверка, а не число полных троек.",
-            "Только однозначные числовые записи с шифром сосуда или делянки, годом и вариантом. "
-            "Формулы и сводки NPK исключены. Сравнение описательное, независимость проверяет автор.",
-            "Укажите X1 и X2 на предыдущей вкладке. Каждый вариант целиком исключается из обучения. "
+            "Повторяющиеся ключи исключаются. Для расчёта нужны совпадения сразу по всем факторам.",
+            "Расположите факторы в порядке приоритета. Вложенная проверка сравнит X1, X1 + X2 и далее "
+            "на обучающих вариантах. Для всех наборов используются одни и те же полные записи.",
+            "Укажите факторы на предыдущей вкладке. Каждый вариант целиком исключается из обучения. "
             "MAE — средняя абсолютная ошибка, RMSE — корень из средней квадратичной ошибки. "
             "Для переноса на новый участок нужна независимая проверка.",
             "Реестр охватывает текущую редакцию архива. Здесь показаны сохранённые результаты. "
@@ -168,11 +189,35 @@ class FactorsDialog(QDialog):
         self.summary.setText(self.report.checks[0][1] + " " + model.summary(self.groups[self.response.currentData()]))
         self.fit()
 
+    def resize_inputs(self, count):
+        while len(self.predictors) < count:
+            box = QComboBox()
+            box.addItem("Выберите количественный фактор")
+            for i in range(self.response.count()):
+                box.addItem(self.response.itemText(i), self.response.itemData(i))
+            self.predictors.append(box)
+            self.inputs.addRow(f"X{len(self.predictors)}", box)
+            box.currentIndexChanged.connect(self.fit)
+        while len(self.predictors) > count:
+            self.inputs.removeRow(self.predictors.pop())
+        self.add.setEnabled(count < len(self.groups)-1)
+        self.remove.setEnabled(count > 1)
+        if hasattr(self, "cases"):
+            self.fit()
+
+    def options(self):
+        return dict(nested=self.nested.isChecked(), phase=self.phase.currentData())
+
     def fit(self):
-        self.predictor_keys = [b.currentData() for b in self.predictors if b.currentData()]
-        self.notes, self.complete, self.forecasts = factors.evaluate(
+        self.predictor_keys = [b.currentData() for b in self.predictors]
+        if not all(self.predictor_keys):
+            self.predictor_keys = []
+        headers = case_headers(len(self.predictor_keys))
+        self.cases.setColumnCount(len(headers))
+        self.cases.setHeaderLabels(headers)
+        self.notes, self.complete, self.forecasts = sfedu_regression.evaluate(
             self.groups, self.response.currentData(), self.predictor_keys,
-            nonnegative=self.nonnegative.isChecked())
+            nonnegative=self.nonnegative.isChecked(), **self.options())
         metrics = dict(self.notes)
         if self.forecasts:
             self.verdict.setText(f"{metrics['Решение']} · MAE модели {metrics['MAE модели']:.5g}, "
@@ -195,7 +240,9 @@ class FactorsDialog(QDialog):
                 box.addItem("Без сравнения")
             for uid, data in self.models.items():
                 title = self.analysis.nodes[data["sample"]].title
-                box.addItem(f"{title} · {data['response'][2]} · {data['recorded'][:16]} · {uid[-8:]}", uid)
+                mode = "подбор" if data.get("options", {}).get("nested") else "задано"
+                box.addItem(f"{title} · {mode} X: {len(data['predictors'])} · {data['response'][2]} · "
+                            f"{data['recorded'][:16]} · {uid[-8:]}", uid)
             box.blockSignals(False)
         self.download.setEnabled(bool(self.models))
         self.show_model()
@@ -211,17 +258,25 @@ class FactorsDialog(QDialog):
                 previous.addItem(self.version.itemText(i), uid)
         form.addRow("Автор", author)
         form.addRow("Методики и допущения", assumptions)
+        audit = QCheckBox("Все X доступны к моменту прогноза и не вычислены из Y")
+        form.addRow(audit)
         form.addRow("Продолжить версию", previous)
         if accept(box, form):
+            if not audit.isChecked():
+                raise ValueError("Проверьте происхождение и сроки получения каждого фактора.")
             uid = models.save(self.analysis.path, self.analysis.data.digest, self.node,
                               self.response.currentData(), self.predictor_keys, self.nonnegative.isChecked(),
-                              author.text(), assumptions.text(), previous.currentData())
+                              author.text(), assumptions.text(), previous.currentData(), options=self.options())
             self.refresh_models()
             self.version.setCurrentIndex(self.version.findData(uid))
             self.tabs.setCurrentIndex(self.tabs.count()-1)
 
     def restore_model(self):
         data = self.models[self.version.currentData()]
+        self.resize_inputs(len(data["predictors"]))
+        options = data.get("options", {})
+        self.nested.setChecked(options.get("nested", False))
+        self.phase.setCurrentIndex(self.phase.findData(options.get("phase", "")))
         for box, key in zip((self.response, *self.predictors), (data["response"], *data["predictors"])):
             box.setCurrentIndex(next(i for i in range(box.count()) if box.itemData(i) == tuple(key)))
         self.nonnegative.setChecked(data["nonnegative"])
@@ -240,8 +295,8 @@ class FactorsDialog(QDialog):
                         ("SHA-256 состава", data["selection"]), ("Метод", data["method"]),
                         ("Методики и допущения", data["assumptions"])]
         self.details.extend(("Гипотеза", " · ".join(h)) for h in data["hypotheses"])
-        self.details.extend((name, " · ".join(key)) for name, key in
-                            zip(("Y", "X1", "X2"), (data["response"], *data["predictors"])))
+        self.details.append(("Y", " · ".join(data["response"])))
+        self.details.extend((f"X{i}", " · ".join(key)) for i, key in enumerate(data["predictors"], 1))
         comparison = []
         try:
             models.reproduce(node, data)
@@ -264,7 +319,7 @@ class FactorsDialog(QDialog):
         if name:
             model.export(Path(name if name.lower().endswith(".xlsx") else name+".xlsx"), data["archive"], node, [
                 ("Модель", ("Параметр", "Значение"), self.details + data["notes"]),
-                ("Полные записи", CASES, data["cases"]),
+                ("Полные записи", case_headers(len(data["predictors"])), data["cases"]),
                 ("Проверка модели", PREDICTIONS, data["forecasts"])])
 
     def trace(self, entry, column):
@@ -283,18 +338,18 @@ class FactorsDialog(QDialog):
             path = Path(name + ".xlsx")
         settings = [("Отклик Y", self.report.title)]
         settings.extend(("База · " + model.COLUMNS[i], v) for i, v in zip(factors.AXES, self.report.reference))
-        settings.extend((f"X{i}", box.currentText()) for i, box in enumerate(self.predictors, 1))
+        settings.extend((f"X{i}", " · ".join(key)) for i, key in enumerate(self.predictor_keys, 1))
         settings.extend([("Δ", "Среднее минус базовый вариант при том же годе и материале. "
                          "Δ, % = 100 × Δ / среднее базы, если оно не равно нулю."),
                          ("Взаимодействия", "Разности разностей относительно выбранных уровней. "
                           "Пусто при отсутствии сравнения. SD — выборочное стандартное отклонение записей."),
                          ("Совпадение", "Один шифр сосуда или делянки, год и вариант. "
-                          "Число совместных пар может превышать число полных троек.")])
+                          "Число совместных пар может превышать число полных записей.")])
         model.export(path, self.analysis.data.digest, self.node, [
             ("Достаточность", ("Проверка", "Результат"), settings + self.report.checks),
             ("Сочетания", factors.HEADERS, self.report.groups),
             ("Совместные измерения", factors.COVERAGE, self.report.coverage),
             ("Модель", ("Параметр", "Значение"), self.notes),
-            ("Полные записи", CASES, self.complete),
+            ("Полные записи", case_headers(len(self.predictor_keys)), self.complete),
             ("Проверка модели", PREDICTIONS, self.forecasts)])
         self.summary.setText(f"Сохранено · {path}")

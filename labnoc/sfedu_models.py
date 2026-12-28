@@ -5,26 +5,36 @@ import json
 from math import isclose
 
 from . import sfedu_analysis as analysis, sfedu_factors as factors, workspace_pair as pair
+from . import sfedu_regression as regression
 
 METHOD = "МНК · два фактора · исключение варианта · v1"
 
 
-def calculate(node, response, predictors, nonnegative):
+def calculate(node, response, predictors, nonnegative, options=None):
     groups = factors.series(analysis.snapshot(node))
     if any(key not in groups for key in (response, *predictors)):
         raise ValueError("Показатель отсутствует в сохранённой выборке")
-    notes, cases, forecasts = factors.evaluate(groups, response, predictors, nonnegative=nonnegative)
+    if options is None:
+        notes, cases, forecasts = factors.evaluate(groups, response, predictors, nonnegative=nonnegative)
+        settings = dict(method=METHOD)
+    else:
+        if (set(options) != {"nested", "phase"} or type(options["nested"]) is not bool
+                or options["phase"] not in ("", *regression.PHASES)):
+            raise ValueError("Некорректные параметры проверки")
+        notes, cases, forecasts = regression.evaluate(groups, response, predictors,
+                                                     nonnegative=nonnegative, **options)
+        settings = dict(method=regression.METHOD, options=options)
     if not forecasts:
         raise ValueError(dict(notes)["Проверка недоступна"])
-    return dict(method=METHOD, selection=pair.digest(node.selection.encode()),
+    return dict(**settings, selection=pair.digest(node.selection.encode()),
                 response=response, predictors=predictors, nonnegative=nonnegative,
                 notes=notes, cases=cases, forecasts=forecasts)
 
 
-def save(path, digest, node, response, predictors, nonnegative, author, assumptions, previous=None):
+def save(path, digest, node, response, predictors, nonnegative, author, assumptions, previous=None, *, options=None):
     if not author.strip() or not assumptions.strip():
         raise ValueError("Укажите автора, методики или ограничения исходных данных")
-    result = calculate(node, response, predictors, nonnegative)
+    result = calculate(node, response, predictors, nonnegative, options)
     uid = pair.uuid7()
     with closing(pair.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -59,10 +69,10 @@ def registry(path, digest):
 
 
 def reproduce(node, data):
-    if data["sample"] != node.uid or data["method"] != METHOD:
+    if data["sample"] != node.uid or data["method"] not in (METHOD, regression.METHOD):
         raise ValueError("Другая выборка или версия алгоритма")
     current = calculate(node, tuple(data["response"]), [tuple(p) for p in data["predictors"]],
-                        data["nonnegative"])
+                        data["nonnegative"], data.get("options"))
     # Версии Python по-разному округляют корреляции в последних разрядах.
     for key in ("notes", "forecasts"):
         expected, saved = current.pop(key), data[key]
@@ -81,10 +91,12 @@ def reproduce(node, data):
 def compare(first, second):
     if first["archive"] != second["archive"] or first["response"] != second["response"]:
         raise ValueError("Разные архивы, отклики или единицы измерения")
-    if first["method"] != second["method"] or first["nonnegative"] != second["nonnegative"]:
+    if (first["method"] != second["method"] or first["nonnegative"] != second["nonnegative"]
+            or first.get("options", {}).get("phase") != second.get("options", {}).get("phase")):
         raise ValueError("Разные правила проверки модели")
     def control(data):
-        return sorted((r[0], r[1], r[2], r[3], r[6]) for r in data["cases"])
+        address = 4 + len(data["predictors"])
+        return sorted((r[0], r[1], r[2], r[3], r[address]) for r in data["cases"])
     if control(first) != control(second):
         raise ValueError("Не совпадают единицы опыта, варианты, годы или исходные значения Y")
     a, b = dict(first["notes"]), dict(second["notes"])
