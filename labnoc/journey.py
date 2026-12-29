@@ -111,10 +111,10 @@ def answer(title, detail, topic, run):
     row.setContentsMargins(20, 16, 20, 16)
     row.setSpacing(16)
     icon = drawing('<g transform="translate(2 2)" fill="none" stroke="#175f4c" stroke-width="1.8" '
-                   'stroke-linecap="round" stroke-linejoin="round">' + ICONS[topic] + '</g>', 28, 28)
+                   'stroke-linecap="round" stroke-linejoin="round">' + ICONS.get(topic, ICONS["archive"]) + '</g>', 28, 28)
     row.addWidget(icon)
     copy = QVBoxLayout()
-    copy.setSpacing(6)
+    copy.setSpacing(2)
     copy.addStretch()
     copy.addWidget(text(title, "choice"))
     copy.addWidget(text(detail, "detail"))
@@ -134,13 +134,35 @@ def routes(w):
     def search():
         odses_dialog.search(w)
 
+    def experiments():
+        from .soil_experiments import Experiments
+        w.require_db()
+        Experiments(w).exec()
+
+    passport = ("Паспорта Ф1 и Ф2", "Открыть опыт, выделить выборку или запросить повторности.", experiments)
+    sample = ("Паспорт участка", "Выбрать точку, пробу и измеренный показатель.", lambda: w.soil_sites())
+    aggregate = ("Сводки лаборатории", "Сопоставить среднее, разброс и версии по делянкам.", lambda: w.lab_summaries())
     return {
-        "home": ("С чего начнём?", "Выберите задачу. Дальше программа подскажет следующий шаг.", [
+        "home": ("С чего начнём?", "От научного вопроса до проверки технологии. Можно начать с любой задачи.", [
             ("Найти опыт", "Посмотреть, что уже изучали, и сверить источники.", "find"),
+            ("Описать методику", "Сверить метод, единицу и оборудование.", "methods"),
             ("Спланировать опыт", "Подобрать условия и выдать задание в Excel.", "plan"),
-            ("Принять результаты", "Проверить книгу исполнителя перед записью в базу.", "results"),
-            ("Описать методику", "Найти метод, посмотреть пример или взять бланк.", "methods")]),
+            ("Принять результаты", "Проверить возврат и уточнения лаборатории.", "results"),
+            ("Проверить гипотезу", "Сопоставить доказательства и источники.", "hypothesis"),
+            ("Построить модель и прогноз", "Проверить достаточность выборки или временного ряда.", "model"),
+            ("Выбрать технологию", "Сравнить обработки при заданной нагрузке.", "technology"),
+            ("Проверить эффективность", "Сопоставить обработку с контролем до и после.", "monitor")]),
+        "hypothesis": ("Чем подтверждается гипотеза?", "В паспорте выберите опыт и нажмите «Граф гипотез».", [
+            passport, ("Архив и связи", "Выбрать редакцию → Гипотезы и выборки → Граф гипотез.", lambda: w.sfedu_archive()),
+            aggregate]),
+        "model": ("Какие данные доступны?", "В выборке проверьте фильтры, зафиксируйте её и откройте «Факторы и достаточность…».", [
+            passport, ("Прогноз на дату", "Выбрать последнюю пробу, загрязнитель и даты получения.", lambda: w.soil_sites())]),
+        "technology": ("Что можно применить на участке?", "В паспорте участка выберите измерение и откройте подбор технологии.", [
+            passport, sample]),
+        "monitor": ("Как проверить результат?", "В паспорте участка откройте «Контроль обработки…» и выберите сохранённый сценарий.", [
+            sample, aggregate]),
         "find": ("Что вы знаете об опыте?", "Выберите самый удобный способ поиска.", [
+            passport,
             ("Тему или название", "Искать по словам в архиве и сохранить карточку HTML.", open_section("Опыты")),
             ("Показатель и условия", "Сравнить измерения и увидеть отличия условий.", search),
             ("Код опыта", "Открыть паспорт, связи и адреса результатов.", open_section(equipment.PASSPORTS)),
@@ -152,12 +174,14 @@ def routes(w):
             ("Сводки", "Средние и индексы с формулами и ссылками на исходные данные.", open_section(pilot_records.SUMMARIES)),
             ("Архивные нормативы", "Интервалы и границы классов из отчётов.", open_section(pilot_records.THRESHOLDS))]),
         "plan": ("На чём основан новый опыт?", "Перед выдачей задания можно проверить, есть ли подходящие измерения.", [
+            passport,
             ("У меня свой вопрос", "Указать показатель и условия. Если данных нет, останется черновик.", search),
             ("На предыдущем опыте", "Выбрать вариант и сравнить его с другими опытами.", open_section(profiles.SECTION)),
             ("Есть сохранённый поиск", "Продолжить работу с запросом или черновиком.", open_section(profiles.HISTORY)),
             ("Задание уже выдано", "Открыть результаты задания или сохранить план с книгой.", open_section(exchange.ORDERS)),
             ("Запрос от коллег", "Открыть карточку, выбрать показатель и взять согласованный запрос в работу.", lambda: w.colleague_file())]),
         "results": ("Где сейчас результаты?", "Для возврата используйте базу, в которой выдали задание.", [
+            aggregate,
             ("В XLSX или HTML ODSES", "Проверить задание или возврат. Для записи потребуется подтверждение.", lambda: w.check_book(guided=True)),
             ("Уже в базе", "Открыть результаты, записать вывод или сохранить отчёт HTML.", open_section(exchange.RETURNS)),
             ("В книге «Результаты»", "Принять задание с отдельным листом «Результаты».", w.receive_legacy),
@@ -193,14 +217,22 @@ class Questions(QScrollArea):
         page = QWidget()
         page.setObjectName("page")
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(38, 12, 38, 20)
+        layout.setContentsMargins(24, 4, 24, 6)
+        layout.setSpacing(3)
         layout.addStretch()
         header = QHBoxLayout()
         intro = QVBoxLayout()
+        intro.setSpacing(3)
         step = {"home": "ШАГ 1   /   ЗАДАЧИ ПОЧВОВЕДА", "archive": "ШАГ 3   /   ВИД ДАННЫХ"}
         intro.addWidget(text(step.get(topic, "ШАГ 2   /   УТОЧНЕНИЕ"), "step"))
         intro.addWidget(text(title, "title"))
         intro.addWidget(text(hint, "hint"))
+        if topic == "home":
+            train = QPushButton("Золотой путь Ф1 и Ф2…")
+            train.setObjectName("primary")
+            menu_help.command(train)
+            train.clicked.connect(lambda: self.window.guard(self.window.soil_course))
+            intro.addWidget(train, 0, Qt.AlignLeft)
         if topic in ("find", "plan", "results", "methods"):
             from .sfedu_practice import ROUTES, launch
             train = QPushButton("Тренажёр Ф2 · " + ROUTES[topic])
@@ -209,13 +241,13 @@ class Questions(QScrollArea):
             train.clicked.connect(lambda: self.window.guard(lambda: launch(self.window, topic)))
             intro.addWidget(train, 0, Qt.AlignLeft)
         header.addLayout(intro, 1)
-        self.art = drawing(FIELD, 330, 142)
+        self.art = drawing(FIELD, 260, 112)
         self.art.setVisible(self.width() >= 920 and topic != "methods")
         header.addWidget(self.art)
         layout.addLayout(header)
-        layout.addSpacing(20)
+        layout.addSpacing(6)
         grid = QGridLayout()
-        grid.setSpacing(16)
+        grid.setSpacing(9)
         for i, (name, note, target) in enumerate(choices):
             def run(checked=False, target=target):
                 if isinstance(target, str):
@@ -223,9 +255,9 @@ class Questions(QScrollArea):
                 else:
                     self.window.guard(target)
             button = answer(name, note, target if isinstance(target, str) else topic, run)
-            if topic in ("methods", "find"):
-                button.setMinimumHeight(86)
-                button.layout().setContentsMargins(16, 8, 16, 8)
+            if topic in ("methods", "find", "home", "plan"):
+                button.setMinimumHeight(68)
+                button.layout().setContentsMargins(12, 4, 12, 4)
             grid.addWidget(button, i // 2, i % 2, 1, 2 if i == len(choices) - 1 and not i % 2 else 1)
         layout.addLayout(grid)
         layout.addStretch()

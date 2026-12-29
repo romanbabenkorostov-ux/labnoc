@@ -69,7 +69,7 @@ def plan_rows(uid, plan):
 
 def layout(uid, plan):
     rows = plan_rows(uid, plan)
-    return {
+    sheets = {
         PASSPORT: [["Задание", uid], ["Версия", "ODSES 4.1"], ["Поиск", plan["search_id"]]]
                   + [[label, plan[k] or None] for k, label in FIELDS.items()
                      if k not in ("environment", "variants")]
@@ -89,6 +89,10 @@ def layout(uid, plan):
                   + [[key, variant, plot, None, None, sample, parallel, plan["indicator"], plan["unit"]]
                      for key, variant, plot, sample, parallel in rows],
     }
+    if plan.get("course34"):
+        from .soil_course import instructions
+        instructions(sheets, plan)
+    return sheets
 
 
 def workbook(uid, plan):
@@ -96,7 +100,7 @@ def workbook(uid, plan):
         book.remove(book.active)
         for title, rows in layout(uid, plan).items():
             sheet = book.create_sheet(title)
-            sheet.freeze_panes = "B2"
+            sheet.freeze_panes = "A2" if plan.get("course34") else "B2"
             for n, row in enumerate(rows, 1):
                 sheet.append(row)
                 for col in range(1, len(row) + 1):
@@ -109,6 +113,9 @@ def workbook(uid, plan):
                 sheet.column_dimensions[get_column_letter(i)].width = {1: 40, 2: 65, 5: 38}.get(i, 22)
             if title != PASSPORT:
                 sheet.auto_filter.ref = sheet.dimensions
+            if plan.get("course34"):
+                from .soil_course import navigation
+                navigation(sheet)
         stream = BytesIO()
         book.save(stream)
         return stream.getvalue()

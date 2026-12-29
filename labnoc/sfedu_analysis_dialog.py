@@ -101,6 +101,29 @@ class AnalysisDialog(QDialog):
             self.tabs.addTab(self.scenarios, "Сценарии восстановления")
         self.reload()
 
+    def select_trial(self, trial, graph=False):
+        criteria = {0: trial.pollutant, 2: trial.unit, 3: trial.year, 5: trial.material, 9: trial.sheet}
+        with QSignalBlocker(self.filters), QSignalBlocker(self.saved):
+            self.saved.setCurrentIndex(0)
+            for i in range(self.filters.topLevelItemCount()):
+                group = self.filters.topLevelItem(i)
+                column = group.data(0, Qt.UserRole)
+                found = False
+                for j in range(group.childCount()):
+                    child = group.child(j)
+                    checked = column in criteria and child.data(0, Qt.UserRole) == criteria[column]
+                    child.setCheckState(0, Qt.Checked if checked else Qt.Unchecked)
+                    found |= checked
+                if column in criteria and not found:
+                    raise ValueError("Условия паспорта не найдены в редакции. Обновите паспорт.")
+                group.setExpanded(False)
+        self.show_rows()
+        if not self.visible:
+            raise ValueError("Нет измерений для выбранных условий.")
+        self.tabs.setCurrentIndex(0 if graph else 1)
+        self.description.setText(f"{trial.base} · {trial.title} · {trial.pollutant}, {trial.unit}. "
+                                 "Проверьте строки и зафиксируйте выборку для оценки достаточности.")
+
     def select_example(self):
         """Используем те же фильтры, что и при ручном отборе."""
         self.tabs.setCurrentIndex(1)
@@ -152,7 +175,7 @@ class AnalysisDialog(QDialog):
         if uid:
             node = self.nodes[uid]
             self.visible = model.snapshot(node)
-            changed = sum(self.records.get(k) != row for k, row in self.visible.items())
+            changed = sum(self.records.get(k) != row for k, row in self.visible.items() if row[7] != "Первичное · ODSES")
             self.description.setText(f"{node.author} · {node.recorded[:10]} · "
                                      f"Изменений после сохранения: {changed} · {node.criteria[:240]}")
             self.description.setToolTip(node.criteria)
@@ -178,7 +201,10 @@ class AnalysisDialog(QDialog):
         self.summary.setText(model.summary(self.visible))
 
     def locate(self):
-        self.archive.open_cells(*selected(self.preview))
+        sid, sheet, address = selected(self.preview)
+        if self.visible[sid, sheet, address][7] == "Первичное · ODSES":
+            address = address.split("/")[0]
+        self.archive.open_cells(sid, sheet, address)
         self.accept()
 
     def create(self, sample):

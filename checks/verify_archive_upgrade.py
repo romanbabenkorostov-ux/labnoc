@@ -57,7 +57,7 @@ class ArchiveUpgrade(unittest.TestCase):
                 self.assertEqual((row["cell"], row["value"]), ("Результаты!D6", value))
             with closing(sqlite3.connect(db)) as conn:
                 self.assertEqual(conn.execute("SELECT version_num FROM alembic_version").fetchone(),
-                                 ("0028_sfedu_models",))
+                                 ("0033_lab_summaries",))
                 self.assertEqual(conn.execute("SELECT count(*) FROM order_return").fetchone(), (2,))
                 self.assertEqual(conn.execute("SELECT count(*) FROM returned_row").fetchone(), (10,))
                 self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])

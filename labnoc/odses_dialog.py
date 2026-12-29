@@ -730,7 +730,7 @@ def issue(window):
     return issue_request(window, row[-1], initial=exchange.draft(window.path, row))
 
 
-def issue_request(window, search_id, *, initial, training=False):
+def issue_request(window, search_id, *, initial, training=False, clarification=False):
     from PySide6.QtWidgets import QMessageBox
     template = initial
     while True:
@@ -739,6 +739,10 @@ def issue_request(window, search_id, *, initial, training=False):
             return
         try:
             plan = exchange.prepare(window.path, search_id, fields)
+            if clarification and (fields["use_matrix"] or any(fields[k] != template[k] for k in
+                    ("indicator", "unit", "environment", "variants", "plots", "parallels", "questions", "control"))):
+                QMessageBox.warning(window, "Уточнение", "Сохраните условия, варианты, шифры и вопросы исходного запроса. Матрицу не включайте.")
+                continue
             if training and (fields["use_matrix"] or any(plan[k] != template[k] for k in
                              ("indicator", "unit", "environment", "variants", "plots", "parallels"))):
                 QMessageBox.warning(window, "Учебный опыт", "Оставьте два варианта, три делянки, одну параллель и заданные показатель, объект и единицу измерения. Матрицу не включайте.")
@@ -758,7 +762,7 @@ def issue_request(window, search_id, *, initial, training=False):
             QMessageBox.warning(window, "Проверка задания", str(exc))
             initial = fields
             continue
-        if training:
+        if training or clarification:
             return path
         window.query.clear()
         window.section.setCurrentText(exchange.ORDERS)

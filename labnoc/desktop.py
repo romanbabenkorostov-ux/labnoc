@@ -54,12 +54,15 @@ class Desktop(QWidget):
             files.addAction("Полевые опыты…", lambda: QProcess.startDetached(str(field), []))
         for label, fn in (("Открыть базу…", self.choose), ("Загрузить каталог HTML…", self.load_catalog),
                           ("Архив ЮФУ 2026…", self.sfedu_archive),
+                          ("Паспорта участков…", self.soil_sites),
+                          ("Золотой путь Ф1 и Ф2…", self.soil_course),
                           ("Объединить пару…", self.merge_pair), ("Версии", self.versions),
                           ("Рисунки", self.view_picture), ("Добавить рисунок…", self.picture),
                           ("Проверить KMZ", self.map_file)):
             files.addAction(label).triggered.connect(lambda checked=False, action=fn: self.guard(action))
         exchange = menu_bar.addMenu("Обмен")
         for label, fn in (("Проверить книгу…", self.check_book), ("Принять XLSX…", self.receive),
+                          ("Сводки лаборатории…", self.lab_summaries),
                           ("Экспорт научной рекламы в CHM…", self.cooperation_file),
                           ("Принять от коллег научную рекламу", self.colleague_file),
                           ("Импорт опыта ODSES…", lambda: self.check_book(guided=True)),
@@ -517,6 +520,20 @@ class Desktop(QWidget):
     def require_db(self):
         if not self.path:
             raise ValueError("Сначала откройте рабочую базу SQLite")
+
+    def lab_summaries(self):
+        from labnoc.soil_course_dialog import Summaries
+        self.require_db()
+        Summaries(self, self.path).exec()
+
+    def soil_course(self):
+        from labnoc.soil_course_dialog import Course
+        Course(self).exec()
+
+    def soil_sites(self):
+        from labnoc.soil_site_dialog import Sites
+        self.require_db()
+        Sites(self).exec()
 
     def sfedu_archive(self):
         from labnoc.sfedu_dialog import ArchiveDialog

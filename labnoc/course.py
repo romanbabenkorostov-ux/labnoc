@@ -27,7 +27,8 @@ class Start(QScrollArea):
         page.setObjectName("page")
         self.setWidget(page)
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(34, 18, 34, 18)
+        layout.setContentsMargins(24, 6, 24, 6)
+        layout.setSpacing(3)
         title = QLabel("Золотой путь · от вопроса до совместного опыта")
         title.setObjectName("title")
         title.setWordWrap(True)
@@ -79,7 +80,7 @@ class Start(QScrollArea):
         for i, (label, (_, name, goal)) in enumerate(zip(self.labels, STAGES)):
             sign = "✓" if i < self.index else "▶" if i == self.index else "○"
             label.setText(f"{sign}  <b>{i+1}. {name}</b> · {goal}")
-            label.setStyleSheet("background:#dcefe4;color:#123e31;padding:8px" if i == self.index else "padding:5px")
+            label.setStyleSheet("background:#dcefe4;color:#123e31;padding:4px" if i == self.index else "padding:2px")
         if self.index == len(STAGES):
             self.run.setText("Пройти заново")
             self.note.setText("Все этапы пройдены. Файлы и записи останутся в учебных папках.")
