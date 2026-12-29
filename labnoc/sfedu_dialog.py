@@ -57,7 +57,7 @@ def selected(table):
 
 
 class ArchiveDialog(QDialog):
-    def __init__(self, window, parent=None):
+    def __init__(self, window, parent=None, *, digest=None):
         super().__init__(parent or window)
         self.window = window
         self.path = window.path
@@ -134,10 +134,16 @@ class ArchiveDialog(QDialog):
         for table in (self.cells, self.npk, self.terms, self.matrix):
             table.currentItemChanged.connect(self.describe)
         with closing(pair.connect(self.path, True)) as db:
-            for digest, name in db.execute("SELECT digest,name FROM sfedu_archive ORDER BY rowid DESC"):
-                self.versions.addItem(name + " · " + digest[:12], digest)
+            for uid, name in db.execute("SELECT digest,name FROM sfedu_archive ORDER BY rowid DESC"):
+                self.versions.addItem(name + " · " + uid[:12], uid)
         self.versions.activated.connect(lambda *_: self.try_load())
-        if self.versions.count():
+        if digest:
+            index = self.versions.findData(digest)
+            if index < 0:
+                raise ValueError("Редакция больше не доступна. Откройте паспорт заново.")
+            self.versions.setCurrentIndex(index)
+            self.load()
+        elif self.versions.count():
             self.versions.setCurrentIndex(0)
             self.try_load()
 

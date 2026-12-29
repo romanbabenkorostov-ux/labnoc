@@ -19,6 +19,31 @@ class Scenarios(TestCase):
                         name, value, "г" if j == 1 else "нг/г", 2026, variant, material, f"n{i+1}",
                         "Модель", f"Сосуд · ЮФУ-28 / {variant} / {i}", sheet, addr, "Книга", "", "связь"]
 
+    def test_repeat_request(self):
+        from labnoc.soil_experiments import missing_repeats, request_fields
+        self.assertEqual(missing_repeats(self.records, self.trial), {})
+        for key, r in list(self.records.items()):
+            if r[4] == "Ф1+НС" and r[0] == "Пирен" and r[6] != "n1":
+                del self.records[key]
+        self.assertEqual(missing_repeats(self.records, self.trial), {})
+        next(r for r in self.records.values() if r[4] == "Ф1+НС" and r[0] == "Пирен")[7] = "среднее трёх (n1)"
+        (key, rows), = missing_repeats(self.records, self.trial).items()
+        fields = request_fields("archive", self.trial, key, rows)
+        self.assertEqual((fields["variants"], fields["control"], fields["plots"]), ("Ф1+НС", "", 3))
+        self.assertIn(rows[0][2], fields["questions"])
+
+    def test_passport(self):
+        from labnoc.soil_experiments import passport
+        pages = passport(self.records, self.trial)
+        self.assertEqual(len(pages[0][2]), 4)
+        self.assertEqual(pages[0][2][0][5:8], (11, 6, -5))
+        self.assertEqual(pages[2][2][0][1:4], (-5, 5, -5))
+        self.assertTrue(any(r[2] == "Нет измерений" for r in pages[0][2]))
+        for r in pages[-1][2]:
+            self.assertIn((1, r[9], r[8]), self.records)
+        with self.assertRaises(ValueError):
+            passport(self.records, self.trial._replace(sheet="Другое"))
+
     def test_recovery(self):
         for key, r in list(self.records.items()):
             if r[0] == sc.MASS:

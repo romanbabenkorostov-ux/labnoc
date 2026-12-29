@@ -1,7 +1,7 @@
 """Линейная экстраполяция по связанным отборам одной точки и слоя."""
 from contextlib import closing
-from datetime import date
-from math import isfinite
+from datetime import date, timedelta
+from math import ceil, isfinite
 from statistics import linear_regression
 from typing import NamedTuple
 
@@ -81,3 +81,66 @@ def calculate(history, cutoff, target):
                    and r.available and r.value is not None and isfinite(r.value) and r.value >= 0), None)
     errors = None if actual is None else (abs(prediction - actual.value), abs(last.value - actual.value))
     return known, prediction, actual, errors
+
+
+def sensitivity(known, cutoff, target):
+    """Поочерёдно исключаем отбор, сохраняя ограничения основного прогноза."""
+    estimates = []
+    if len(known) >= 4:
+        for i in range(len(known)):
+            try:
+                estimates.append(calculate(known[:i] + known[i+1:], cutoff, target)[1])
+            except ValueError:
+                continue
+    return estimates
+
+
+def goal_date(known, cutoff, target, goal):
+    if not isfinite(goal) or goal < 0:
+        raise ValueError("Цель должна быть неотрицательной.")
+    valid, prediction, _, _ = calculate(known, cutoff, target)
+    if valid[-1].value <= goal:
+        return "Последний замер уже не выше цели."
+    if prediction > goal:
+        return "Снижение до цели к выбранному сроку не прогнозируется."
+    days = [(r.sampled - cutoff).days for r in valid]
+    slope, intercept = linear_regression(days, [r.value for r in valid])
+    if intercept <= goal or slope >= 0:
+        return "Тренд уже на уровне цели или ниже. Нужен замер."
+    n = min((target - cutoff).days, ceil((intercept - goal) / -slope))
+    return f"По тренду цель достижима к {cutoff + timedelta(days=n):%d.%m.%Y}."
+
+
+def paired(path, site, known, fields, cutoff, target):
+    """Только зарегистрированная пара, общие даты строго после внесения."""
+    from .soil_monitoring import followup
+    with closing(connect(path, True)) as db:
+        treatments = db.execute("""SELECT s.sample,t.reference,t.applied,t.variant
+            FROM soil_treatment t JOIN soil_scenario s ON t.analysis=s.analysis
+            WHERE s.site=? AND t.applied<?""", (site, cutoff.isoformat())).fetchall()
+    if not treatments:
+        return ""
+    history = series(path, site, known[-1].code, fields)
+    codes = {r.code for r in history}
+    pairs = [t for t in treatments if t[0] in codes]
+    if not pairs:
+        return ""
+    if len(pairs) != 1:
+        return "Несколько обработок в ряду. Парный прогноз исключён."
+    origin, reference, applied, variant = pairs[0]
+    end = known[-1].sampled.isoformat()
+    with closing(connect(path, True)) as db:
+        if followup(db, site, origin, end) != known[-1].code:
+            raise ValueError("Проверьте связь с обработкой.")
+        control = followup(db, site, reference, end)
+    other = series(path, site, control, fields)
+    by_day = {r.sampled: r for r in other if r.value is not None and r.available and r.available <= cutoff}
+    left = [r for r in known if r.sampled > date.fromisoformat(applied) and r.sampled in by_day]
+    right = [by_day[r.sampled] for r in left]
+    if any(a.method != b.method for a, b in zip(left, right)):
+        raise ValueError("Разные методики на точках.")
+    a = calculate(left, cutoff, target)[1]
+    b = calculate(right, cutoff, target)[1]
+    return (f"После внесения {variant}, общих дат {len(left)}. Прогноз по обработанной точке {a:.6g}, "
+            f"по контролю {reference} — {b:.6g}, разность {a-b:.6g} {fields[3]}. "
+            "Различие трендов не доказывает эффект обработки.")

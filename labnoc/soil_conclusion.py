@@ -17,7 +17,9 @@ def decision(rows, measured, retrospective):
         reasons.append("Нет полного сравнения до и после по группам — " + ", ".join(missing) + ".")
     if any(r[10] is None for r in rows):
         reasons.append("Проверьте пропуски и совпадение материала, единиц и методов в таблице расчёта.")
-    if not any(r[0] == GROUPS[0] and r[1:4] in measured and r[10] is not None for r in rows):
+    targets = {(name, material.casefold(), unit) for name, material, unit in measured}
+    if not any(r[0] == GROUPS[0] and r[10] is not None and
+               (r[1], r[2].casefold(), r[3]) in targets for r in rows):
         reasons.append("Нет полного ряда для загрязнителя, по которому выбрана технология.")
     if retrospective:
         reasons.append("Сценарий сохранён в день обработки или позже. Проверка прогноза задним числом исключена.")
@@ -34,6 +36,15 @@ def decision(rows, measured, retrospective):
     return "Продолжить контроль на независимых повторностях", [
         "Сопоставьте динамику биологических показателей с контрольным уровнем. "
         "Направление изменения активности фермента само по себе не определяет восстановление."]
+
+
+def coverage(rows):
+    for group in GROUPS:
+        subset = [r for r in rows if r[0] == group]
+        complete = [r[10] for r in subset if r[10] is not None]
+        yield (group, len(subset), len(complete), len(subset) - len(complete),
+               sum(v < 0 for v in complete), sum(v == 0 for v in complete),
+               sum(v > 0 for v in complete), sum(r[12] is not None for r in subset))
 
 
 def text(value):
@@ -102,10 +113,23 @@ table{width:100%;font-size:8pt;overflow-wrap:anywhere}tr{break-inside:avoid}h2{b
         "<p>Одна пара точек не подтверждает причинный эффект, безопасность продукции или допустимость новой дозы. "
         "Экспериментальные пороги ИПБС требуют отдельной проверки формы и дополнительной массы вещества.</p>"]
     if treatment:
+        parts.extend(["<h2>Технологическая карта выполненной обработки</h2>",
+                      f"<p>Исходная проба {text(sample)}, контроль без обработки {text(reference)}. "
+                      "Доза и способ внесения приведены по журналу участка. "
+                      "Для нового применения требуется утверждённый регламент.</p>"])
         parts.append(table(("Вариант", "Технология", "Внесение", "Срок контроля", "Доза", "Способ", "Исполнитель"),
                            [(variant, candidates.get(variant), applied, target, dose, technique, operator)]))
     parts.append('<h2 id="calc">Сопоставление с контролем</h2>')
     if rows:
+        groups = {r[0] for r in rows if r[10] is not None}
+        parts.extend(["<h3>Полнота контроля по группам</h3>",
+                      f"<p>Есть полный ряд хотя бы для одного показателя в {len(groups)} из {len(GROUPS)} групп. "
+                      "Это оценка полноты, а не балл здоровья почвы.</p>",
+                      table(("Группа", "Показателей с учётом методик", "Полных рядов", "Неполных",
+                             "Δ < 0", "Δ = 0", "Δ > 0", "Сверено с прогнозом"), coverage(rows)),
+                      "<p>Знак Δ показывает направление разности изменений по полным рядам. "
+                      "Ноль показателей означает отсутствие данных. Рост биологической активности "
+                      "сам по себе не доказывает восстановление.</p>"])
         parts.extend(["<p>Разность после — обработка минус контроль. Разность изменений учитывает также исходную "
                       "разность. Отклонение от прогноза рассчитывается по разности после обработки. "
                       "Прочерк означает отсутствие оценки.</p>", table(monitor.HEADERS[:-1], [r[:-1] for r in rows])])

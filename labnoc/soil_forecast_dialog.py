@@ -3,7 +3,7 @@ from sqlite3 import Error
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (QDateEdit, QDialog, QFormLayout, QHBoxLayout, QLabel,
-                               QMessageBox, QPushButton, QVBoxLayout)
+                               QLineEdit, QMessageBox, QPushButton, QVBoxLayout)
 
 from . import soil_forecast as model
 from .sfedu_dialog import grid, item, selected
@@ -44,6 +44,10 @@ class Forecast(QDialog):
         self.target = calendar(QDate.currentDate().addDays(1))
         form.addRow("Сведения на дату", self.cutoff)
         form.addRow("Прогноз на дату", self.target)
+        self.goal = QLineEdit()
+        self.goal.setPlaceholderText("Необязательно, в единицах измерения пробы")
+        form.addRow("Целевая концентрация, " + fields[3], self.goal)
+        self.goal.editingFinished.connect(self.render)
         self.result = QLabel()
         self.result.setTextFormat(Qt.PlainText)
         self.result.setWordWrap(True)
@@ -98,4 +102,21 @@ class Forecast(QDialog):
         else:
             text += (f" Факт {actual.value:.8g} {unit}. Абсолютная ошибка прогноза {errors[0]:.8g} {unit}, "
                      f"ошибка сохранения последнего значения {errors[1]:.8g} {unit}.")
-        self.result.setText(text)
+        limits = model.sensitivity(known, cutoff, target)
+        if len(limits) >= 2:
+            text += (f"\nПри исключении одного отбора — {min(limits):.6g}…{max(limits):.6g} {unit} "
+                     f"({len(limits)} из {len(known)} расчётов). Это не доверительный интервал.")
+        else:
+            text += "\nДля оценки чувствительности нужны от четырёх дат и два допустимых пересчёта."
+        if self.goal.text().strip():
+            try:
+                goal = float(self.goal.text().strip().replace(",", "."))
+                text += "\n" + model.goal_date(known, cutoff, target, goal)
+            except ValueError:
+                text += "\nУкажите конечную неотрицательную цель."
+        path, site, _, fields = self.args
+        try:
+            comparison = model.paired(path, site, known, fields, cutoff, target)
+        except (Error, ValueError) as exc:
+            comparison = f"Парный прогноз недоступен. {exc}"
+        self.result.setText(text + ("\n" + comparison if comparison else ""))

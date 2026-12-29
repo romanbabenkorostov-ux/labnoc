@@ -72,6 +72,12 @@ def mismatch(m, trial):
     return ""
 
 
+def archives(path):
+    with closing(connect(path, readonly=True)) as db:
+        return db.execute("""SELECT digest,name FROM sfedu_archive
+            WHERE instr(content,CAST('sfedu28' AS BLOB))>0 ORDER BY rowid DESC""").fetchall()
+
+
 def load(path, digest):
     data = sfedu_archive.read(path, digest)
     if not data.updated:
@@ -90,6 +96,34 @@ def compare_site(records, trial, goal, level, confirmed):
     selected.update(extra)
     pages.append(page)
     return selected, pages
+
+
+RANK = ("Вариант", "Δ нагрузки", "Δ продуктивности", "Δ накопления", "Сравнение по Парето")
+
+
+def ranking(trial, summary, details):
+    """По одному опыту. Знаки целей задаются схемой опыта, веса не назначаются."""
+    goals = trial.goals()
+    values = {(r[0], r[1]): r[7] for r in details if r[13] == "3 и 3"}
+    scores = {}
+    rows = []
+    for variant, _, status, _ in summary:
+        if status != "Кандидат для проверки":
+            continue
+        delta = [values.get((variant, g[0])) for g in goals]
+        if None not in delta:
+            scores[variant] = tuple(x * g[-1] for x, g in zip(delta, goals))
+    for variant, score in scores.items():
+        better = [v for v, other in scores.items() if score != other
+                  and all(a >= b for a, b in zip(other, score))]
+        status = ("Уступает " + ", ".join(better) if better else
+                  "Единственный кандидат" if len(scores) == 1 else "Нет доминирующего конкурента")
+        rows.append((variant, *(values[variant, g[0]] for g in goals), status))
+    headers = [RANK[0]]
+    for label, goal in zip(RANK[1:], goals):
+        unit = next((r[4] for r in details if r[1] == goal[0] and r[0] in scores), "")
+        headers.append(f"{label}, {unit}" if unit else label)
+    return "Сравнение кандидатов", (*headers, RANK[-1]), rows
 
 
 def evaluate(records, m, trial, goal, confirmed=False):

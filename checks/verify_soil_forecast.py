@@ -65,6 +65,19 @@ class ForecastTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "диапазона"):
             model.calculate(rows, day(3), day(5))
 
+    def test_goal_and_sensitivity(self):
+        rows = model.series(*self.args)
+        known, *_ = model.calculate(rows, day(3), day(5))
+        self.assertIn("05.01.2025", model.goal_date(known, day(3), day(5), 6))
+        self.assertIn("не прогнозируется", model.goal_date(known, day(3), day(5), 5))
+        self.assertEqual(model.sensitivity(known, day(3), day(5)), [])
+        known, *_ = model.calculate(rows, day(5), day(6))
+        limits = model.sensitivity(known, day(5), day(6))
+        self.assertEqual(len(limits), 3)
+        self.assertLess(min(limits), max(limits))
+        with self.assertRaises(ValueError):
+            model.goal_date(known, day(5), day(6), float("nan"))
+
     def test_window(self):
         app = QApplication.instance() or QApplication([])
         parent = QWidget()

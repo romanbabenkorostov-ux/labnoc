@@ -1,5 +1,4 @@
 """Подбор испытанных технологий по результату обследования."""
-from contextlib import closing
 from sqlite3 import Error
 
 from PySide6.QtCore import QSignalBlocker, Qt
@@ -8,7 +7,6 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QLabe
 
 from . import sfedu_scenarios as scenarios, soil_options as options, soil_recovery
 from .sfedu_dialog import grid, item
-from .workspace_pair import connect
 
 
 class Options(QDialog):
@@ -31,10 +29,8 @@ class Options(QDialog):
         form.addRow("Опыт и материал", self.trial)
         form.addRow("Приоритет", self.goal)
         self.archive.addItem("Выберите архив с повторностями")
-        with closing(connect(self.path, readonly=True)) as db:
-            for digest, name in db.execute("""SELECT digest,name FROM sfedu_archive
-                    WHERE instr(content,CAST('sfedu28' AS BLOB))>0 ORDER BY rowid DESC"""):
-                self.archive.addItem(f"{name} · {digest[:12]}", digest)
+        for digest, name in options.archives(self.path):
+            self.archive.addItem(f"{name} · {digest[:12]}", digest)
         if self.archive.count() == 1:
             raise ValueError("Загрузите архив ЮФУ от 28.12.2026 с данными НчГРЭС и Батайского полигона.")
         self.confirm = QCheckBox("Подтверждаю сопоставимость почвы, назначения, культуры, слоя и методик с опытом")
@@ -44,7 +40,8 @@ class Options(QDialog):
         self.tables = []
         for title, headers in (("Варианты", scenarios.SUMMARY), ("Показатели", scenarios.DETAILS),
                                ("Фон и источники", scenarios.BACKGROUNDS),
-                               (soil_recovery.TITLE, soil_recovery.HEADERS)):
+                               (soil_recovery.TITLE, soil_recovery.HEADERS),
+                               ("Сравнение кандидатов", options.RANK)):
             table = grid(title, headers)
             self.tabs.addTab(table, title)
             self.tables.append(table)
@@ -59,6 +56,10 @@ class Options(QDialog):
         layout.addWidget(self.author)
         self.store = QPushButton("Сохранить сценарий в аналитические выборки ЮФУ")
         layout.addWidget(self.store)
+        self.follow = QPushButton("Контроль сохранённого сценария…")
+        self.follow.hide()
+        self.follow.clicked.connect(self.monitor)
+        layout.addWidget(self.follow)
         self.archive.currentIndexChanged.connect(self.load)
         self.trial.currentIndexChanged.connect(self.choose)
         self.goal.currentIndexChanged.connect(self.calculate)
@@ -100,7 +101,10 @@ class Options(QDialog):
         self.calculate()
 
     def calculate(self):
+        self.follow.hide()
+        self.saved_id = None
         self.store.setEnabled(False)
+        self.tabs.setTabEnabled(4, False)
         for table in self.tables:
             table.clear()
         trial = self.trial.currentData()
@@ -118,8 +122,13 @@ class Options(QDialog):
         text = f"Фон {trial.base} · {notes['Диапазон фона']} {trial.unit}. {notes['Область применения']}"
         if not self.confirm.isChecked():
             text += " Перенос на участок не подтверждён."
+        else:
+            pages.append(options.ranking(trial, pages[1][2], pages[2][2]))
         self.status.setText(text)
         for table, page in zip(self.tables, pages[1:]):
+            if table is self.tables[4]:
+                table.setHeaderLabels(page[1])
+                self.tabs.setTabEnabled(4, bool(page[2]))
             for row in page[2]:
                 if table is self.tables[0] and not self.confirm.isChecked() and row[2] == "Кандидат для проверки":
                     row = (*row[:2], "Требуется сверка", "Сопоставимость условий участка не подтверждена")
@@ -130,10 +139,23 @@ class Options(QDialog):
 
     def save(self):
         try:
-            options.save(self.path, self.data, self.m, self.trial.currentData(), self.goal.currentText(),
-                         self.selection, self.author.text(), self.basis.text())
+            self.saved_id = options.save(self.path, self.data, self.m, self.trial.currentData(), self.goal.currentText(),
+                                         self.selection, self.author.text(), self.basis.text())
         except (ValueError, Error) as exc:
             QMessageBox.warning(self, "Подбор технологии", str(exc))
             return
         self.store.setEnabled(False)
+        self.follow.show()
         self.status.setText("Сценарий сохранён в аналитических выборках выбранной редакции ЮФУ.")
+
+    def monitor(self):
+        from .soil_monitoring_dialog import Monitoring
+        try:
+            dialog = Monitoring(self, self.m.site)
+            index = dialog.scenario.findData(self.saved_id)
+            if index < 0:
+                raise ValueError("Сохранённый сценарий не найден.")
+            dialog.scenario.setCurrentIndex(index)
+            dialog.exec()
+        except (Error, ValueError) as exc:
+            QMessageBox.warning(self, "Контроль обработки", str(exc))

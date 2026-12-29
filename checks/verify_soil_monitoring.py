@@ -36,6 +36,26 @@ class Monitoring(TestCase):
         monitor.register(self.path, uid, "Ф1+НК", control, date(2024, 2, 1), date(2024, 6, 1),
                          "1 г/кг", "тест", "А")
 
+    def test_paired_forecast(self):
+        from labnoc import soil_forecast as model
+        self.apply()
+        fields = (sites.GROUPS[0], "ДДТ", "почва", "мкг/кг", "М")
+        for n in range(1, 5):
+            day = date(2024, 3, n)
+            for point, value in (("О", 20-n), ("К", 20)):
+                code = point + str(n)
+                sites.add_sample(self.path, self.site, point, code, day.isoformat(), "М", "А",
+                                 0, 20, repeat=point + str(n-1))
+                sites.record(self.path, self.site, code, *fields, str(value), "Протокол")
+                model.confirm(self.path, self.site, code, fields, date(2024, 3, 5)
+                              if n == 4 and point == "К" else day)
+        history = model.series(self.path, self.site, "О4", fields)
+        text = model.paired(self.path, self.site, history, fields, date(2024, 3, 4), date(2024, 3, 5))
+        self.assertIn("общих дат 3", text)
+        self.assertIn("разность -5 мкг/кг", text)
+        with self.assertRaises(ValueError):
+            model.paired(self.path, self.site, history, fields, date(2024, 3, 4), date(2024, 3, 6))
+
     def test_comparison(self):
         self.apply()
         self.apply("b")
@@ -51,6 +71,8 @@ class Monitoring(TestCase):
         self.assertEqual(rows[0][9:13], (Decimal("0.4"), Decimal("0.3"), 0.3, Decimal("0.1")))
         self.assertIsNone(monitor.check(target, "b")[1][0][12])
         report = render(target, "a")
+        self.assertIn("Полнота контроля по группам", report)
+        self.assertIn("<td>Продуктивность</td><td>1</td><td>1</td><td>0</td>", report)
         for expected in ("Дополнить обследование", "0,1", "О1", "К1", "Нанокомпозит", 'id="samples"'):
             self.assertIn(expected, report)
         self.assertIn("задним числом", render(target, "b"))
@@ -72,6 +94,8 @@ class Monitoring(TestCase):
         rows[2] = (*rows[2][:11], 0.1, -0.1)
         measured = {rows[0][1:4]}
         self.assertIn("Продолжить контроль", decision(rows, measured, False)[0])
+        self.assertIn("Продолжить контроль", decision(rows, {("Показатель", "материал", "г")}, False)[0])
+        self.assertIn("Дополнить", decision(rows, {("Показатель", "материал", "мг")}, False)[0])
         self.assertIn("Дополнить", decision(rows, set(), False)[0])
         rows[0] = (*rows[0][:10], 0.5, None, None)
         self.assertIn("корректировки", decision(rows, measured, False)[0])

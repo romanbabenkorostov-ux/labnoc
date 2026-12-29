@@ -35,7 +35,8 @@ class FactorsDialog(QDialog):
         self.node = node
         self.records = model.snapshot(node)
         self.groups = factors.series(self.records)
-        self.changed = sum(parent.records.get(k) != row for k, row in self.records.items())
+        self.changed = sum(parent.records.get(k) != row for k, row in self.records.items()
+                           if row[7] != "Первичное · ODSES")
         self.setWindowTitle("Факторы и достаточность · " + node.title)
         self.resize(1170, 735)
         layout = QVBoxLayout(self)

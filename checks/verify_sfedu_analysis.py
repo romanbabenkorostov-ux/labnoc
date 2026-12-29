@@ -90,6 +90,15 @@ class Analysis(unittest.TestCase):
         with self.assertRaises(ValueError):
             save("нет")
         first = save()
+        from labnoc import soil_revision
+        revised = model.snapshot(node)
+        key = 1, "Лист", "Y1"
+        revised[key] = ("Y", 1.1, *revised[key][2:])
+        preview = soil_revision.preview_models(self.path, digest, node,
+                                              node._replace(selection=pair.dumps(list(revised.items()))))
+        self.assertEqual(preview[0], (first, "Наблюдений", 9, 9))
+        self.assertEqual(preview[-1][1], "Сравнение ограничено")
+        self.assertNotEqual(preview[1][2], preview[1][3])
         second = save(first)
         one, two = [models.save(self.path, digest, node, y, keys, True, "Автор", "Проверка",
                                 options=dict(nested=False, phase="")) for keys in ((x,), (x, z))]

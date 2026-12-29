@@ -33,6 +33,10 @@ class Sites(QDialog):
             row.addWidget(button)
             if combo is self.point:
                 self.add_point = button
+            else:
+                experiments = QPushButton("Опыты Ф1 и Ф2…")
+                experiments.clicked.connect(lambda: window.guard(self.experiments))
+                row.addWidget(experiments)
         self.table = grid("История проб по слоям", ("Дата", "Проба", "От, см", "До, см",
                                                      "Методика", "Исполнитель", "Исходная проба"))
         self.table.setSortingEnabled(False)
@@ -74,6 +78,10 @@ class Sites(QDialog):
         self.site.currentIndexChanged.connect(lambda: window.guard(self.points))
         self.point.currentIndexChanged.connect(lambda: window.guard(self.refresh))
         self.reload()
+
+    def experiments(self):
+        from .soil_experiments import Experiments
+        Experiments(self).exec()
 
     def reload(self, current=None):
         with closing(connect(self.path, readonly=True)) as db, QSignalBlocker(self.site):
@@ -175,6 +183,11 @@ class Sites(QDialog):
                    else f"Выбрана проба {code} без связи с исходной.")
         if changed:
             heading += " Методика отбора изменилась. Разность не рассчитана."
+        measured = {r[0] for r in rows if r[6] is not None}
+        gaps = [g for g in sites.GROUPS if g not in measured]
+        heading += f" Охват групп показателей {len(measured)} из {len(sites.GROUPS)}."
+        if gaps:
+            heading += " Нет измерений — " + ", ".join(gaps) + "."
         self.summary.setText(heading + " Сравнение по совпадающим показателю, материалу, единице и методу анализа.")
         def number(value):
             return "Нет данных" if value is None else str(value).replace(".", ",")
