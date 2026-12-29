@@ -67,19 +67,23 @@ def followup(db, site, initial, target):
 def check(path, uid):
     with closing(connect(path, True)) as db:
         db.execute("BEGIN")
-        site, sample, recorded, pages, candidates, references = context(db, uid)
-        row = db.execute("SELECT variant,reference,applied,target FROM soil_treatment WHERE analysis=?", (uid,)).fetchone()
-        if not row:
-            raise ValueError("Сначала зарегистрируйте обработку.")
-        variant, reference, applied, target = row
-        if reference not in references or variant not in candidates:
-            raise ValueError("Проверьте контроль и версию сценария.")
-        codes = (sample, reference, followup(db, site, sample, target), followup(db, site, reference, target))
-        values = {}
-        for i, code in enumerate(codes):
-            for *key, value, source in db.execute("""SELECT category,indicator,material,unit,assay,value,source
-                FROM soil_reading WHERE site=? AND sample=?""", (site, code)):
-                values.setdefault(tuple(key), [None]*4)[i] = (Decimal(str(value)), source)
+        return compare(db, uid)
+
+
+def compare(db, uid):
+    site, sample, recorded, pages, candidates, references = context(db, uid)
+    row = db.execute("SELECT variant,reference,applied,target FROM soil_treatment WHERE analysis=?", (uid,)).fetchone()
+    if not row:
+        raise ValueError("Сначала зарегистрируйте обработку.")
+    variant, reference, applied, target = row
+    if reference not in references or variant not in candidates:
+        raise ValueError("Проверьте контроль и версию сценария.")
+    codes = (sample, reference, followup(db, site, sample, target), followup(db, site, reference, target))
+    values = {}
+    for i, code in enumerate(codes):
+        for *key, value, source in db.execute("""SELECT category,indicator,material,unit,assay,value,source
+            FROM soil_reading WHERE site=? AND sample=?""", (site, code)):
+            values.setdefault(tuple(key), [None]*4)[i] = (Decimal(str(value)), source)
     forecasts = {(GROUPS[2] if r[1] == PRODUCTION else GROUPS[1], *r[2:5]): r[8]
                  for r in pages[TITLE] if r[0] == variant and r[8] is not None}
     result = []

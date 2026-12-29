@@ -1,6 +1,6 @@
 """Синтетические проверки журнала без внесения измерений в архив ЮФУ."""
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +8,7 @@ from unittest import TestCase
 
 from labnoc import soil_monitoring as monitor, soil_sites as sites, workspace_pair as pair
 from labnoc.soil_recovery import PRODUCTION, TITLE
+from labnoc.soil_conclusion import render, decision
 
 
 class Monitoring(TestCase):
@@ -49,6 +50,31 @@ class Monitoring(TestCase):
         self.assertEqual(codes, ("О0", "К0", "О1", "К1"))
         self.assertEqual(rows[0][9:13], (Decimal("0.4"), Decimal("0.3"), 0.3, Decimal("0.1")))
         self.assertIsNone(monitor.check(target, "b")[1][0][12])
+        report = render(target, "a")
+        for expected in ("Дополнить обследование", "0,1", "О1", "К1", "Нанокомпозит", 'id="samples"'):
+            self.assertIn(expected, report)
+        self.assertIn("задним числом", render(target, "b"))
+
+    def test_incomplete(self):
+        self.assertIn("Подготовить контрольный опыт", render(self.path, "a"))
+        self.apply()
+        self.assertIn("Проверить связь проб", render(self.path, "a"))
+        monitor.register(self.path, "b", "Ф1+НК", "К0", date(2024, 2, 1),
+                         date.today() + timedelta(days=1), "1 г", "<script>test</script>", "QA")
+        report = render(self.path, "b")
+        self.assertIn("Дождаться срока контроля", report)
+        self.assertIn("&lt;script&gt;", report)
+        self.assertNotIn("<script>", report)
+
+    def test_decision(self):
+        rows = [(g, "Показатель", "Материал", "г", "М", 1, 1, 1, 1, 0, 0, None, None)
+                for g in sites.GROUPS]
+        rows[2] = (*rows[2][:11], 0.1, -0.1)
+        measured = {rows[0][1:4]}
+        self.assertIn("Продолжить контроль", decision(rows, measured, False)[0])
+        self.assertIn("Дополнить", decision(rows, set(), False)[0])
+        rows[0] = (*rows[0][:10], 0.5, None, None)
+        self.assertIn("корректировки", decision(rows, measured, False)[0])
 
     def test_blocking(self):
         with self.assertRaises(ValueError):

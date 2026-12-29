@@ -3,8 +3,8 @@ from contextlib import closing
 from sqlite3 import Error
 
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QLabel,
-                               QLineEdit, QMessageBox, QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QLabel,
+                               QLineEdit, QMessageBox, QPushButton, QTextBrowser, QVBoxLayout)
 
 from . import soil_monitoring as model
 from .sfedu_dialog import grid, item
@@ -49,9 +49,48 @@ class Monitoring(QDialog):
         layout.addWidget(self.status)
         self.table = grid("Контроль обработки", model.HEADERS)
         layout.addWidget(self.table)
+        conclusion = QPushButton("Заключение по участку…")
+        conclusion.clicked.connect(self.conclusion)
+        layout.addWidget(conclusion)
         self.scenario.currentIndexChanged.connect(self.load)
         self.save.clicked.connect(self.register)
         self.load()
+
+    def conclusion(self):
+        from .soil_conclusion import render
+        uid = self.scenario.currentData()
+        try:
+            html = render(self.path, uid)
+        except (ValueError, Error) as exc:
+            QMessageBox.warning(self, "Заключение", str(exc))
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Заключение по участку")
+        dialog.resize(1080, 710)
+        layout = QVBoxLayout(dialog)
+        view = QTextBrowser()
+        view.setHtml(html)
+        layout.addWidget(view)
+        save = QPushButton("Сохранить HTML…")
+        layout.addWidget(save)
+
+        def export():
+            path, _ = QFileDialog.getSaveFileName(dialog, "Заключение по участку",
+                                                  f"Заключение-{uid[-8:]}.html", "HTML (*.html)")
+            if not path:
+                return
+            try:
+                with open(path, "x", encoding="utf-8") as stream:
+                    stream.write(html)
+            except FileExistsError:
+                QMessageBox.warning(dialog, "Заключение", "Выберите новое имя для сохранения этой редакции.")
+            except OSError as exc:
+                QMessageBox.warning(dialog, "Заключение", str(exc))
+            else:
+                dialog.accept()
+
+        save.clicked.connect(export)
+        dialog.exec()
 
     def load(self):
         uid = self.scenario.currentData()
