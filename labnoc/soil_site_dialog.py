@@ -2,7 +2,7 @@
 from contextlib import closing
 from sqlite3 import Error
 
-from PySide6.QtCore import QDate, QSignalBlocker
+from PySide6.QtCore import QDate, QSignalBlocker, Qt
 from PySide6.QtWidgets import (QComboBox, QDateEdit, QDialog, QDoubleSpinBox, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout)
 
@@ -16,7 +16,7 @@ class Sites(QDialog):
         super().__init__(window)
         self.path = window.path
         self.setWindowTitle("Паспорта участков")
-        self.resize(990, 520)
+        self.resize(1100, 670)
         layout = QVBoxLayout(self)
         self.site, self.point = QComboBox(), QComboBox()
         for combo, title, action in ((self.site, "Участок", self.new_site),
@@ -44,10 +44,19 @@ class Sites(QDialog):
         self.repeat = QPushButton("Повторить отбор по выбранной пробе…")
         self.add.clicked.connect(lambda: self.sample(False))
         self.repeat.clicked.connect(lambda: self.sample(True))
-        for button in (self.add, self.repeat):
+        self.measure = QPushButton("Добавить показатель…")
+        self.measure.clicked.connect(self.reading)
+        for button in (self.add, self.repeat, self.measure):
             row.addWidget(button)
-        self.table.itemSelectionChanged.connect(
-            lambda: self.repeat.setEnabled(bool(self.table.selectedItems())))
+        self.summary = QLabel()
+        self.summary.setTextFormat(Qt.PlainText)
+        self.summary.setWordWrap(True)
+        layout.addWidget(self.summary)
+        self.results = grid("Диагностика", ("Группа", "Показатель", "Материал", "Ед.", "Метод анализа",
+                                            "Исходная", "Выбранная", "Разность", "Источник исходной",
+                                            "Источник выбранной"))
+        layout.addWidget(self.results)
+        self.table.itemSelectionChanged.connect(lambda: window.guard(self.diagnose))
         self.site.currentIndexChanged.connect(lambda: window.guard(self.points))
         self.point.currentIndexChanged.connect(lambda: window.guard(self.refresh))
         self.reload()
@@ -74,13 +83,60 @@ class Sites(QDialog):
 
     def refresh(self):
         self.table.clear()
-        self.repeat.setEnabled(False)
+        self.diagnose()
         site, point = self.site.currentData(), self.point.currentData()
         self.add.setEnabled(bool(point))
         for row in sites.history(self.path, site, point):
             item(self.table, (QDate.fromString(row[0], "yyyy-MM-dd").toString("dd.MM.yyyy"), *row[1:]), row)
         self.status.setText("Добавьте участок." if not site else "Добавьте точку отбора." if not point
                             else "Пробы сгруппированы по слоям. Для повторного отбора выберите исходную строку.")
+
+    def diagnose(self):
+        self.results.clear()
+        self.summary.setText("Для диагностики выберите пробу в истории.")
+        active = bool(self.table.selectedItems())
+        self.repeat.setEnabled(active)
+        self.measure.setEnabled(active)
+        if not active:
+            return
+        code = selected(self.table)[1]
+        previous, changed, rows = sites.diagnosis(self.path, self.site.currentData(), code)
+        heading = (f"Исходная проба {previous}, выбранная {code}." if previous
+                   else f"Выбрана проба {code} без связи с исходной.")
+        if changed:
+            heading += " Методика отбора изменилась. Разность не рассчитана."
+        self.summary.setText(heading + " Сравнение по совпадающим показателю, материалу, единице и методу анализа.")
+        def number(value):
+            return "Нет данных" if value is None else str(value).replace(".", ",")
+
+        for *fields, old, new, change, origin, source in rows:
+            difference = None if change is None else format(change, ".12g").replace(".", ",")
+            item(self.results, (*fields, number(old) if previous else None, number(new), difference, origin, source),
+                 fields if fields[1] else None)
+        for column in range(8):
+            self.results.resizeColumnToContents(column)
+
+    def reading(self):
+        code = selected(self.table)[1]
+        category = QComboBox()
+        category.addItems(sites.GROUPS)
+        labels = ("Показатель и форма вещества", "Материал и фаза", "Единица измерения",
+                  "Метод анализа", "Измеренное значение", "Источник (протокол, строка)")
+        fields = [QLineEdit() for _ in labels]
+        fields[4].setPlaceholderText("Число, включая 0")
+        if self.results.selectedItems():
+            definition = selected(self.results)
+            if definition:
+                category.setCurrentText(definition[0])
+                for field, text in zip(fields, definition[1:]):
+                    field.setText(text)
+
+        def save():
+            sites.record(self.path, self.site.currentData(), code, category.currentText(),
+                         *(field.text() for field in fields))
+            self.diagnose()
+
+        self.form(f"Диагностика · проба {code}", [("Группа", category), *zip(labels, fields)], save)
 
     def form(self, title, fields, save):
         dialog = QDialog(self)
