@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QComboBox, QDateEdit, QDialog, QDoubleSpinBox, QF
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout)
 
 from . import soil_sites as sites
+from . import soil_thresholds
 from .sfedu_dialog import grid, item, selected
 from .workspace_pair import connect
 
@@ -46,7 +47,9 @@ class Sites(QDialog):
         self.repeat.clicked.connect(lambda: self.sample(True))
         self.measure = QPushButton("Добавить показатель…")
         self.measure.clicked.connect(self.reading)
-        for button in (self.add, self.repeat, self.measure):
+        self.thresholds = QPushButton("Нагрузка и ИПБС…")
+        self.thresholds.clicked.connect(lambda: window.guard(self.threshold_dialog))
+        for button in (self.add, self.repeat, self.measure, self.thresholds):
             row.addWidget(button)
         self.summary = QLabel()
         self.summary.setTextFormat(Qt.PlainText)
@@ -73,6 +76,7 @@ class Sites(QDialog):
     def points(self, current=None):
         site = self.site.currentData()
         self.add_point.setEnabled(bool(site))
+        self.thresholds.setEnabled(bool(site))
         with closing(connect(self.path, readonly=True)) as db, QSignalBlocker(self.point):
             self.point.clear()
             for code, location in db.execute("SELECT code,location FROM soil_point WHERE site=? ORDER BY code", (site,)):
@@ -80,6 +84,60 @@ class Sites(QDialog):
             if current:
                 self.point.setCurrentIndex(self.point.findData(current))
         self.refresh()
+
+    def threshold_dialog(self):
+        soil, groups = soil_thresholds.scales(self.path, self.site.currentData())
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Раздел 3.3 · {soil}")
+        dialog.resize(970, 470)
+        layout = QVBoxLayout(dialog)
+        form = QFormLayout()
+        layout.addLayout(form)
+        substance, dose = QComboBox(), QLineEdit()
+        substance.addItem("Форма или размер неизвестны")
+        substance.addItems(sorted(groups))
+        form.addRow("Вещество и форма частиц", substance)
+        form.addRow("Добавка элемента, мг/кг почвы", dose)
+        layout.addWidget(QLabel("Для оксида укажите массу элемента. Не прибавляйте фон и не вводите валовое содержание."))
+        table = grid("Источники 3.3", ("Снижение ИПБС", "От", "До", "Ед.", "Лист и ячейка", "Проверка", "Книга", "Редакция"))
+        layout.addWidget(table)
+        result = QLabel()
+        result.setTextFormat(Qt.PlainText)
+        result.setWordWrap(True)
+        result.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        layout.addWidget(result)
+        layout.addWidget(QLabel("Шкала опыта ЮФУ. Принадлежность к классу не подтверждает безопасность применения."))
+
+        def update():
+            rows = groups.get(substance.currentText(), [])
+            if not rows:
+                result.setText("Уточните форму и размер частиц. Оценка приостановлена.")
+                return
+            warnings = []
+            if any(r[12] == soil_thresholds.OXIDES + "!C9" and r[14] for r in rows):
+                warnings.append("NiO, C9. В архиве < 10, в таблице 3.3.2 отчёта < 102 мг/кг. Требуется сверка.")
+            if "«рваные»" in substance.currentText():
+                warnings.append("Порог 10 % получен экстраполяцией ниже минимальной ненулевой дозы 45 мг/кг.")
+            try:
+                band, limit = soil_thresholds.assess(rows, dose.text())
+                message = f"Снижение ИПБС относительно контроля {band}. Порог снижения на 10 % — {limit:g} мг/кг."
+            except ValueError as exc:
+                message = str(exc)
+            result.setText("\n".join([message, *warnings]))
+
+        def populate():
+            table.clear()
+            for r in groups.get(substance.currentText(), []):
+                item(table, (*r[5:9], r[12], r[15] or ("Проверить" if r[14] else ""), r[13], r[17]))
+            for i in range(5):
+                table.resizeColumnToContents(i)
+            dose.clear()
+            update()
+
+        substance.currentIndexChanged.connect(populate)
+        dose.textChanged.connect(update)
+        populate()
+        dialog.exec()
 
     def refresh(self):
         self.table.clear()
