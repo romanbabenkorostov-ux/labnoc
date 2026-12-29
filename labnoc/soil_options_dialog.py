@@ -6,7 +6,7 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QLabel,
                                QLineEdit, QMessageBox, QPushButton, QTabWidget, QVBoxLayout)
 
-from . import sfedu_scenarios as scenarios, soil_options as options
+from . import sfedu_scenarios as scenarios, soil_options as options, soil_recovery
 from .sfedu_dialog import grid, item
 from .workspace_pair import connect
 
@@ -43,11 +43,15 @@ class Options(QDialog):
         layout.addWidget(self.tabs)
         self.tables = []
         for title, headers in (("Варианты", scenarios.SUMMARY), ("Показатели", scenarios.DETAILS),
-                               ("Фон и источники", scenarios.BACKGROUNDS)):
+                               ("Фон и источники", scenarios.BACKGROUNDS),
+                               (soil_recovery.TITLE, soil_recovery.HEADERS)):
             table = grid(title, headers)
             self.tabs.addTab(table, title)
             self.tables.append(table)
-        layout.addWidget(QLabel("Отбор для проверки с контролем. Эффект на участке и безопасность продукции не установлены."))
+        note = QLabel("Δ — ожидаемая разность с фоном по аналогии с опытом. Пределы показывают разброс "
+                      "наблюдаемых разностей. Эффект на участке и безопасность продукции не установлены.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
         self.basis, self.author = QLineEdit(), QLineEdit()
         self.basis.setPlaceholderText("Чем подтверждена сопоставимость условий? Укажите источник.")
         self.author.setPlaceholderText("Автор проверки")
@@ -105,7 +109,8 @@ class Options(QDialog):
             self.status.setText("Выберите редакцию с данными обследуемого показателя.")
             return
         try:
-            self.selection, pages = options.evaluate(self.records, self.m, trial, self.goal.currentText())
+            self.selection, pages = options.evaluate(self.records, self.m, trial, self.goal.currentText(),
+                                                     self.confirm.isChecked())
         except ValueError as exc:
             self.status.setText(str(exc))
             return
@@ -114,7 +119,7 @@ class Options(QDialog):
         if not self.confirm.isChecked():
             text += " Перенос на участок не подтверждён."
         self.status.setText(text)
-        for table, page in zip(self.tables, (pages[1], pages[2], pages[3])):
+        for table, page in zip(self.tables, pages[1:]):
             for row in page[2]:
                 if table is self.tables[0] and not self.confirm.isChecked() and row[2] == "Кандидат для проверки":
                     row = (*row[:2], "Требуется сверка", "Сопоставимость условий участка не подтверждена")

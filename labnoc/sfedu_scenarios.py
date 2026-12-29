@@ -60,7 +60,7 @@ def trials(records):
     return sorted(choices, key=lambda t: (t.title, t.pollutant not in ("ДДТ", "Бенз(а)пирен", "Pb · подвижные"), t.pollutant))
 
 
-def _values(rows):
+def replicate_values(rows):
     if not rows or any(not factors.numeric(r[1]) or r[12] or r[1] < 0 for r in rows):
         return [], set(), "Нет первичных чисел"
     if len(rows) == 1 and "среднее трёх (n1)" in rows[0][7]:
@@ -91,7 +91,7 @@ def compare(records, trial, priority, level=None):
     base = trial.base
     variants = sorted({v for v, _ in groups if v != base})
     load = groups[base, goals[0][0]]
-    reference, base_ids, _ = _values(load)
+    reference, base_ids, _ = replicate_values(load)
     if not base_ids or any(r[2] != trial.unit for r in load) or not variants:
         raise ValueError("Нет сопоставимого фона с тремя повторностями или испытанных обработок.")
     outside = level is not None and not min(reference) <= level <= max(reference)
@@ -115,8 +115,8 @@ def compare(records, trial, priority, level=None):
             a, b = groups[base, title], groups[variant, title]
             scale = {r[2] for r in a+b}
             valid = len(scale) == 1 and not scale.intersection(("", "Уточнить", None))
-            left, ids, err = _values(a)
-            right, others, err2 = _values(b)
+            left, ids, err = replicate_values(a)
+            right, others, err2 = replicate_values(b)
             reason = err or err2
             if not valid or (title == goals[0][0] and trial.unit not in scale):
                 reason = "Несопоставимые единицы измерения"
@@ -162,7 +162,7 @@ def compare(records, trial, priority, level=None):
             continue
         rows = [r for r in records.values() if r[9] == other.sheet and r[3] == other.year
                 and r[4] == base and r[5] == other.material and r[0] == other.pollutant and r[2] == other.unit]
-        values, ids, issue = _values(rows)
+        values, ids, issue = replicate_values(rows)
         if ids:
             match = "Без фильтра" if level is None else "В диапазоне" if min(values) <= level <= max(values) else "Вне диапазона"
             comparable.append((other.title, base, trial.pollutant, trial.unit, min(values), max(values),

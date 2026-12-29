@@ -81,11 +81,22 @@ def load(path, digest):
     return data, records
 
 
-def evaluate(records, m, trial, goal):
+def compare_site(records, trial, goal, level, confirmed):
+    from .soil_recovery import estimate
+    if not report_trial(trial) or level is None:
+        raise ValueError("Для прогноза нужны опыт из отчёта и измеренная нагрузка.")
+    selected, pages = sfedu_scenarios.compare(records, trial, goal, level)
+    extra, page = estimate(records, trial, pages[1][2], confirmed)
+    selected.update(extra)
+    pages.append(page)
+    return selected, pages
+
+
+def evaluate(records, m, trial, goal, confirmed=False):
     issue = mismatch(m, trial)
     if issue:
         raise ValueError(issue)
-    return sfedu_scenarios.compare(records, trial, goal, m.value)
+    return compare_site(records, trial, goal, m.value, confirmed)
 
 
 def save(path, data, m, trial, goal, selected, author, basis):
@@ -100,4 +111,4 @@ def save(path, data, m, trial, goal, selected, author, basis):
     return sfedu_analysis.save(path, data, f"Участок {m.name} · {m.sample} · {trial.title}", author,
                                f"{REPORT[trial.sheet][1]}. {m.description} Код участка {m.site}. Приоритет — {goal}. "
                                f"Основание сопоставимости — {basis.strip()}. Требуется опыт с контролем.",
-                               selected, scenario=(trial, goal, m.value))
+                               selected, scenario=(trial, goal, m.value), site_recovery=True)
