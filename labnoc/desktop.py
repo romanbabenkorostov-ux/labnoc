@@ -54,6 +54,7 @@ class Desktop(QWidget):
             files.addAction("Полевые опыты…", lambda: QProcess.startDetached(str(field), []))
         for label, fn in (("Открыть базу…", self.choose), ("Загрузить каталог HTML…", self.load_catalog),
                           ("Архив ЮФУ 2026…", self.sfedu_archive),
+                          ("Паспорта участков…", self.soil_sites),
                           ("Объединить пару…", self.merge_pair), ("Версии", self.versions),
                           ("Рисунки", self.view_picture), ("Добавить рисунок…", self.picture),
                           ("Проверить KMZ", self.map_file)):
@@ -517,6 +518,11 @@ class Desktop(QWidget):
     def require_db(self):
         if not self.path:
             raise ValueError("Сначала откройте рабочую базу SQLite")
+
+    def soil_sites(self):
+        from labnoc.soil_site_dialog import Sites
+        self.require_db()
+        Sites(self).exec()
 
     def sfedu_archive(self):
         from labnoc.sfedu_dialog import ArchiveDialog
