@@ -67,6 +67,9 @@ class Sites(QDialog):
         options = QPushButton("Подбор технологии по измерению…")
         options.clicked.connect(lambda: window.guard(self.options()))
         actions.addWidget(options)
+        self.control = QPushButton("Контроль обработки…")
+        self.control.clicked.connect(lambda: window.guard(self.monitoring))
+        actions.addWidget(self.control)
         self.table.itemSelectionChanged.connect(lambda: window.guard(self.diagnose))
         self.site.currentIndexChanged.connect(lambda: window.guard(self.points))
         self.point.currentIndexChanged.connect(lambda: window.guard(self.refresh))
@@ -85,6 +88,7 @@ class Sites(QDialog):
         site = self.site.currentData()
         self.add_point.setEnabled(bool(site))
         self.thresholds.setEnabled(bool(site))
+        self.control.setEnabled(bool(site))
         with closing(connect(self.path, readonly=True)) as db, QSignalBlocker(self.point):
             self.point.clear()
             for code, location in db.execute("SELECT code,location FROM soil_point WHERE site=? ORDER BY code", (site,)):
@@ -181,6 +185,10 @@ class Sites(QDialog):
                  fields if fields[1] else None)
         for column in range(8):
             self.results.resizeColumnToContents(column)
+
+    def monitoring(self):
+        from .soil_monitoring_dialog import Monitoring
+        Monitoring(self, self.site.currentData()).exec()
 
     def options(self):
         from .soil_options_dialog import Options

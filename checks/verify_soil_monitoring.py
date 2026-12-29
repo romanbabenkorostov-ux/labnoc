@@ -1,0 +1,64 @@
+"""Синтетические проверки журнала без внесения измерений в архив ЮФУ."""
+from contextlib import closing
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from labnoc import soil_monitoring as monitor, soil_sites as sites, workspace_pair as pair
+from labnoc.soil_recovery import PRODUCTION, TITLE
+
+
+class Monitoring(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.path = pair.discover(self.root / "source")
+        self.site = sites.create_site(self.path, "Тест", "Чернозём", "Проверка")
+        for point in ("О", "К"):
+            sites.add_point(self.path, self.site, point, "Точка " + point)
+            sites.add_sample(self.path, self.site, point, point+"0", "2024-01-01", "М", "А", 0, 20)
+        forecast = ["Ф1+НК", PRODUCTION, "Сухая масса", "Побеги", "г", 1, 0.6, 0.9, 0.3]
+        pages = [("Варианты", [], [["Ф1+НК", "Нанокомпозит", "Кандидат для проверки", ""]]),
+                 (TITLE, [], [forecast])]
+        with closing(pair.connect(self.path)) as db, db:
+            db.execute("INSERT INTO sfedu_archive VALUES ('d','test',X'00')")
+            for uid, year in (("a", "2024"), ("b", "2025")):
+                db.execute("INSERT INTO sfedu_analysis VALUES (?,'d','test','QA',?,'test',NULL)",
+                           (uid, year+"-01-05T05:00:00+00:00"))
+                db.execute("INSERT INTO sfedu_groups VALUES (?,'test',?)", (uid, pair.dumps(pages)))
+                db.execute("INSERT INTO soil_scenario VALUES (?,?,?)", (uid, self.site, "О0"))
+
+    def apply(self, uid="a", control="К0"):
+        monitor.register(self.path, uid, "Ф1+НК", control, date(2024, 2, 1), date(2024, 6, 1),
+                         "1 г/кг", "тест", "А")
+
+    def test_comparison(self):
+        self.apply()
+        self.apply("b")
+        for point in ("К", "О"):
+            sites.add_sample(self.path, self.site, point, point+"1", "2024-06-01", "М", "А", 0, 20,
+                             repeat=point+"0")
+        for code, value in zip(("О0", "К0", "О1", "К1"), ("0,4", "0,3", "0,9", "0,5")):
+            sites.record(self.path, self.site, code, sites.GROUPS[2], "Сухая масса", "Побеги", "г", "М", value, "QA")
+        target = pair.discover(self.root / "target")
+        pair.merge(target, self.path)
+        codes, rows = monitor.check(target, "a")
+        self.assertEqual(codes, ("О0", "К0", "О1", "К1"))
+        self.assertEqual(rows[0][9:13], (Decimal("0.4"), Decimal("0.3"), 0.3, Decimal("0.1")))
+        self.assertIsNone(monitor.check(target, "b")[1][0][12])
+
+    def test_blocking(self):
+        with self.assertRaises(ValueError):
+            self.apply(control="О0")
+        self.apply()
+        with self.assertRaises(ValueError):
+            self.apply()
+        with self.assertRaisesRegex(ValueError, "Нет связанной"):
+            monitor.check(self.path, "a")
+        for code in ("П1", "П2"):
+            sites.add_sample(self.path, self.site, "О", code, "2024-06-01", "М", "А", 0, 20, repeat="О0")
+        with self.assertRaisesRegex(ValueError, "Несколько"):
+            monitor.check(self.path, "a")

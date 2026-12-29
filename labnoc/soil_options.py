@@ -111,4 +111,4 @@ def save(path, data, m, trial, goal, selected, author, basis):
     return sfedu_analysis.save(path, data, f"Участок {m.name} · {m.sample} · {trial.title}", author,
                                f"{REPORT[trial.sheet][1]}. {m.description} Код участка {m.site}. Приоритет — {goal}. "
                                f"Основание сопоставимости — {basis.strip()}. Требуется опыт с контролем.",
-                               selected, scenario=(trial, goal, m.value), site_recovery=True)
+                               selected, scenario=(trial, goal, m.value), site_recovery=m)

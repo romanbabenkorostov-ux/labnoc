@@ -86,7 +86,7 @@ def summary(records):
 
 
 def save(path, data, title, author, criteria, records=None, *, grouped=False, finding=None, scenario=None,
-         site_recovery=False):
+         site_recovery=None):
     if not all(s.strip() for s in (title, author, criteria)):
         raise ValueError("Укажите название, автора и условия проверки или состав выборки")
     uid = pair.uuid7()
@@ -112,6 +112,8 @@ def save(path, data, title, author, criteria, records=None, *, grouped=False, fi
             if site_recovery:
                 from .soil_options import compare_site
                 selected, pages = compare_site(actual, *scenario, confirmed=True)
+                db.execute("INSERT INTO soil_scenario VALUES (?,?,?)",
+                           (uid, site_recovery.site, site_recovery.sample))
             else:
                 selected, pages = compare(actual, *scenario)
             if selected != records:
