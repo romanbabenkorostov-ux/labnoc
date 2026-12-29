@@ -59,6 +59,9 @@ class Sites(QDialog):
                                             "Исходная", "Выбранная", "Разность", "Источник исходной",
                                             "Источник выбранной"))
         layout.addWidget(self.results)
+        forecast = QPushButton("Прогноз по выбранному показателю загрязнения…")
+        forecast.clicked.connect(lambda: window.guard(self.forecast))
+        layout.addWidget(forecast)
         self.table.itemSelectionChanged.connect(lambda: window.guard(self.diagnose))
         self.site.currentIndexChanged.connect(lambda: window.guard(self.points))
         self.point.currentIndexChanged.connect(lambda: window.guard(self.refresh))
@@ -173,6 +176,13 @@ class Sites(QDialog):
                  fields if fields[1] else None)
         for column in range(8):
             self.results.resizeColumnToContents(column)
+
+    def forecast(self):
+        from .soil_forecast_dialog import Forecast
+        fields = selected(self.results)
+        if not fields or fields[0] != sites.GROUPS[0]:
+            raise ValueError("Выберите строку с показателем загрязнения в таблице диагностики.")
+        Forecast(self, self.site.currentData(), selected(self.table)[1], fields).exec()
 
     def reading(self):
         code = selected(self.table)[1]
