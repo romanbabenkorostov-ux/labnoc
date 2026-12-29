@@ -16,6 +16,7 @@ class Monitoring(QDialog):
     def __init__(self, parent, site):
         super().__init__(parent)
         self.path = parent.path
+        self.site = site
         self.setWindowTitle("Контроль обработки участка")
         self.resize(1100, 680)
         layout = QVBoxLayout(self)
@@ -75,8 +76,14 @@ class Monitoring(QDialog):
         layout.addWidget(save)
 
         def export():
+            from . import project_files as files
+            try:
+                folder = files.project(self.path, "Участок_" + self.site) / files.STEPS[8]
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(dialog, "Заключение", str(exc))
+                return
             path, _ = QFileDialog.getSaveFileName(dialog, "Заключение по участку",
-                                                  f"Заключение-{uid[-8:]}.html", "HTML (*.html)")
+                                                  str(files.version(folder / f"Заключение-{uid[-8:]}.html")), "HTML (*.html)")
             if not path:
                 return
             try:

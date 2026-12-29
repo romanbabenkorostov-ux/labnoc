@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QProgressDial
                                QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget, QStackedWidget)
 
-from labnoc import equipment, equipment_dialog, odses_trace, journey, odses_review, menu_help
+from labnoc import equipment, equipment_dialog, odses_trace, journey, odses_review, menu_help, project_files as files
 from labnoc import bundled_catalog, user_guide, odses_profiles, odses_exchange, odses_dialog, odses_team_dialog
 from labnoc import experiment_store, ipbs_card, order_return, workspace_pair as pairs
 from labnoc.pilot_records import PRIMARY, SUMMARIES, THRESHOLDS, QUESTIONS, SECTIONS, records, save_book
@@ -53,6 +53,7 @@ class Desktop(QWidget):
             from PySide6.QtCore import QProcess
             files.addAction("Полевые опыты…", lambda: QProcess.startDetached(str(field), []))
         for label, fn in (("Открыть базу…", self.choose), ("Загрузить каталог HTML…", self.load_catalog),
+                          ("Файлы опыта…", self.project_files),
                           ("Архив ЮФУ 2026…", self.sfedu_archive),
                           ("Паспорта участков…", self.soil_sites),
                           ("Золотой путь Ф1 и Ф2…", self.soil_course),
@@ -521,6 +522,11 @@ class Desktop(QWidget):
         if not self.path:
             raise ValueError("Сначала откройте рабочую базу SQLite")
 
+    def project_files(self, folder=None):
+        from labnoc.project_files_dialog import Files
+        self.require_db()
+        Files(self, folder).exec()
+
     def lab_summaries(self):
         from labnoc.soil_course_dialog import Summaries
         self.require_db()
@@ -544,7 +550,7 @@ class Desktop(QWidget):
         if guided:
             self.require_db()
         from labnoc.measurement_book import check_file
-        name, _ = QFileDialog.getOpenFileName(self, "Книга опыта", "", "Excel и HTML ODSES (*.xlsx *.xlsm *.xls *.html)")
+        name, _ = QFileDialog.getOpenFileName(self, "Книга опыта", str(files.setup(self.path) / "Опыты") if self.path else "", "Excel и HTML ODSES (*.xlsx *.xlsm *.xls *.html)")
         while name:
             if Path(name).suffix.lower() == ".html":
                 return odses_team_dialog.import_card(self, Path(name), guided)
@@ -619,7 +625,7 @@ class Desktop(QWidget):
         if self.lesson_action(1, "results"):
             return
         self.require_db()
-        name, _ = QFileDialog.getOpenFileName(self, "Заполненное задание", "", "Excel (*.xlsx)")
+        name, _ = QFileDialog.getOpenFileName(self, "Заполненное задание", str(files.setup(self.path) / "Опыты"), "Excel (*.xlsx)")
         if name:
             self.accept_book(Path(name))
 
@@ -631,6 +637,11 @@ class Desktop(QWidget):
             if self.visible:
                 self.review_button.setFocus()
             self.status.setText(f"Принят возврат ODSES · строк {len(self.visible)} · {receipt}")
+            try:
+                target = files.receipt(self.path, receipt)
+                self.status.setText(f"Возврат принят · {target}")
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                QMessageBox.warning(self, "Возврат принят в базу", f"Копия не создана. Повторите выгрузку через «Файлы опыта…». {exc}")
             return
         self.accept_legacy(name)
 
@@ -751,11 +762,10 @@ class Desktop(QWidget):
             if i<0:
                 raise ValueError("Выберите опыт или карточку в результатах поиска")
             _,_,filename,uid=self.visible[i]
-            folder=QFileDialog.getExistingDirectory(self,"Папка для HTML выбранной редакции")
+            folder=QFileDialog.getExistingDirectory(self,"Папка для HTML выбранной редакции",
+                str(files.project(self.path, self.identities[filename]) / files.STEPS[9]))
             if folder:
-                path=Path(folder)/(self.identities[filename]+".html")
-                if path.exists() and QMessageBox.question(self,"Замена выгрузки",f"Заменить {path.name}?") != QMessageBox.StandardButton.Yes:
-                    return
+                path=files.version(Path(folder)/(self.identities[filename]+".html"))
                 experiment_store.export_selected(self.path,uid,path)
                 annex = equipment_dialog.export(self, folder)
                 self.status.setText(f"Экспорт завершён · {path}" + (f" · {annex.name}" if annex else ""))
@@ -767,7 +777,7 @@ class Desktop(QWidget):
             odses_team_dialog.export_return(self)
             return
         if self.section.currentText() in (equipment.PASSPORTS, equipment.HISTORY):
-            folder = QFileDialog.getExistingDirectory(self, "Папка для HTML оборудования опыта")
+            folder = QFileDialog.getExistingDirectory(self, "Папка для HTML оборудования опыта", str(files.setup(self.path) / "Оборудование"))
             if folder:
                 path = equipment_dialog.export(self, folder)
                 if not path:
@@ -777,17 +787,20 @@ class Desktop(QWidget):
         if self.section.currentText() != SECTIONS[0] or i < 0:
             raise ValueError("Выберите строку в разделе ИПБС 2024")
         from labnoc.experiment_identity import catalog
-        folder=QFileDialog.getExistingDirectory(self,"Папка для карточки ИПБС")
+        folder=QFileDialog.getExistingDirectory(self,"Папка для карточки ИПБС", str(files.setup(self.path) / "Нормативы"))
         if folder:
-            path=Path(folder)/(catalog()["ipbs.html"]["uuid"]+".html")
-            if path.exists() and QMessageBox.question(self,"Замена выгрузки",f"Заменить {path.name}?") != QMessageBox.StandardButton.Yes:
-                return
+            path=files.version(Path(folder)/(catalog()["ipbs.html"]["uuid"]+".html"))
             ipbs_card.export(self.path, self.visible[i][-1], path)
             self.status.setText(str(path))
 
     def save(self):
         self.require_db()
-        name, _ = QFileDialog.getSaveFileName(self, "Сохранить выборку", "selection.xlsx", "Excel (*.xlsx)")
+        section = self.section.currentText().lower()
+        group = next((title for word, title in (("метод", "Методики"), ("прибор", "Оборудование"),
+                      ("оборуд", "Оборудование"), ("норматив", "Нормативы"), ("порог", "Нормативы"))
+                      if word in section), "Опыты")
+        name, _ = QFileDialog.getSaveFileName(self, "Сохранить выборку",
+            str(files.version(files.setup(self.path) / group / "selection.xlsx")), "Excel (*.xlsx)")
         if name:
             if Path(name).suffix.lower() != ".xlsx":
                 raise ValueError("Выберите файл .xlsx")
@@ -888,7 +901,11 @@ def initialize(folder=None, saved=None):
             raise ValueError("Рабочая база из workspace.json недоступна")
         database = pairs.adopt(database)
     else:
-        database = pairs.discover(folder)
+        legacy = folder.exists() and any(p.suffix.lower() in (".sqlite", ".sqlite3", ".db", ".kmz")
+                                         for p in folder.iterdir())
+        database = pairs.discover(folder if legacy else folder / "ПочваКонтроль" / files.BASE)
+    if database.parent.name == files.BASE:
+        files.setup(database)
     # В разнесённой установке помощник запущен непосредственно с диска среды Qt.
     runtime = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else folder/"_internal"
     seed = runtime/"catalog"/"labnoc.sqlite"

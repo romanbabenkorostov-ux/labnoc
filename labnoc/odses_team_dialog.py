@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
 
 from . import odses_exchange as exchange, odses_team as team, odses_transfer as transfer, workspace_pair as pair
 from .odses_dialog import selected_id
+from . import project_files as files
 
 
 def export_return(window):
@@ -16,10 +17,10 @@ def export_return(window):
     if QMessageBox.question(window, "Внутренний обмен",
             "В HTML войдут исходная книга целиком, участники и все строки. Сохранить для передачи?") != QMessageBox.Yes:
         return
-    folder = QFileDialog.getExistingDirectory(window, "Папка для HTML возврата")
+    folder = QFileDialog.getExistingDirectory(window, "Папка для HTML возврата", str(files.receipt(window.path, digest).parent))
     if folder:
         data = transfer.export(window.path, digest)
-        path = Path(folder) / (digest + ".html")
+        path = files.version(Path(folder) / (digest + ".html"))
         with path.open("xb") as stream:
             stream.write(data)
         window.status.setText(f"Возврат для переноса · {path}")
@@ -59,6 +60,10 @@ def import_card(window, path, guided):
         else:
             window.query.setText(key)
         window.status.setText("Принят HTML · " + key)
+        try:
+            files.collect(window.path, data["order"])
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(window, "Принято в базу", f"Копия не создана. {exc}")
 
 
 def show(window):
@@ -166,13 +171,14 @@ def show(window):
 
     def assign():
         checked = {k for i, k in enumerate(keys) if grid.item(i, 0).checkState() == Qt.Checked}
-        folder = QFileDialog.getExistingDirectory(dialog, "Папка для подзадания")
+        folder = QFileDialog.getExistingDirectory(dialog, "Папка для подзадания", str(files.order_folder(window.path, root) / files.STEPS[2]))
         if folder:
             target = team.assign(window.path, root, checked, name.text(), person.text() or pair.uuid7(),
                                  role.text(), Path(folder))
             dialog.accept()
             window.refresh()
             window.status.setText(f"Подзадание сохранено · {target}")
+            files.collect_after_issue(window, target)
 
     def resolve():
         key = keys[grid.currentRow()]

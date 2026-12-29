@@ -1,5 +1,6 @@
 """Сопоставление вариантов и диагностика состава сохранённой выборки."""
 from pathlib import Path
+from . import project_files as files
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
@@ -392,7 +393,7 @@ class FactorsDialog(QDialog):
             status.setText("Результат записан в граф гипотез · " + uid)
 
         def export():
-            name, _ = QFileDialog.getSaveFileName(box, "Проверка переноса", "Перенос.xlsx", "Excel (*.xlsx)")
+            name, _ = QFileDialog.getSaveFileName(box, "Проверка переноса", str(files.version(self.analysis.folder(6) / "Перенос.xlsx")), "Excel (*.xlsx)")
             if name:
                 path = Path(name if name.lower().endswith(".xlsx") else name+".xlsx")
                 sfedu_transfer.export(path, data, self.analysis.nodes[target.currentData()], report)
@@ -406,7 +407,8 @@ class FactorsDialog(QDialog):
     def export_model(self):
         data = self.models[self.version.currentData()]
         node = self.analysis.nodes[data["sample"]]
-        name, _ = QFileDialog.getSaveFileName(self, "Паспорт модели", data["uid"]+".xlsx", "Excel (*.xlsx)")
+        target = files.version(files.selection(self.analysis.path, node) / files.STEPS[6] / (data["uid"] + ".xlsx"))
+        name, _ = QFileDialog.getSaveFileName(self, "Паспорт модели", str(target), "Excel (*.xlsx)")
         if name:
             model.export(Path(name if name.lower().endswith(".xlsx") else name+".xlsx"), data["archive"], node, [
                 ("Модель", ("Параметр", "Значение"), self.details + data["notes"]),
@@ -421,7 +423,7 @@ class FactorsDialog(QDialog):
             self.analysis.accept()
 
     def export(self):
-        name, _ = QFileDialog.getSaveFileName(self, "Расчёт ЮФУ", "Факторы.xlsx", "Excel (*.xlsx)")
+        name, _ = QFileDialog.getSaveFileName(self, "Расчёт ЮФУ", str(files.version(self.analysis.folder(6) / "Факторы.xlsx")), "Excel (*.xlsx)")
         if not name:
             return
         path = Path(name)

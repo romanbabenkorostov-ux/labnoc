@@ -5,7 +5,7 @@ from . import workspace_pair as pair
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QLabel, QPushButton, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QLineEdit, QPlainTextEdit, QSpinBox)
-from . import odses_exchange as exchange, odses_profiles
+from . import odses_exchange as exchange, odses_profiles, project_files as files
 
 
 def corrections(window, path, issues):
@@ -381,8 +381,9 @@ def export_receipt(window):
     digest = selected_id(window)
     if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
         raise ValueError("Неверный номер квитанции")
+    target = files.version(files.receipt(window.path, digest).parent / (digest + ".jsonld"))
     name, _ = QFileDialog.getSaveFileName(window, "Вся квитанция для внутреннего обмена",
-                                          digest + ".jsonld", "JSON-LD (*.jsonld)",
+                                          str(target), "JSON-LD (*.jsonld)",
                                           options=QFileDialog.Option.DontConfirmOverwrite)
     if name:
         target = Path(name)
@@ -395,9 +396,10 @@ def export_receipt(window):
 def export_plan(window):
     from uuid import UUID
     uid = str(UUID(selected_id(window)))
-    folder = QFileDialog.getExistingDirectory(window, "Папка для плана с исходным заданием XLSX")
+    folder = QFileDialog.getExistingDirectory(window, "Папка для плана с исходным заданием XLSX",
+                                              str(files.order_folder(window.path, uid) / files.STEPS[1]))
     if folder:
-        path = Path(folder) / (uid + ".html")
+        path = files.version(Path(folder) / (uid + ".html"))
         content = exchange.order_card(window.path, uid)
         try:
             with path.open("xb") as stream:
@@ -754,10 +756,13 @@ def issue_request(window, search_id, *, initial, training=False, clarification=F
                 initial = fields
                 continue
             else:
-                folder = QFileDialog.getExistingDirectory(window, "Папка для задания", str(getattr(window, "lesson_folder", "")))
+                default = getattr(window, "lesson_folder", "") if training else files.order(window.path, plan) / files.STEPS[2]
+                folder = QFileDialog.getExistingDirectory(window, "Папка для задания", str(default))
                 if not folder:
                     return
                 path = exchange.issue_plan(window.path, plan, Path(folder))
+                if not training:
+                    files.collect_after_issue(window, path)
         except ValueError as exc:
             QMessageBox.warning(window, "Проверка задания", str(exc))
             initial = fields

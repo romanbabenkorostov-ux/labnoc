@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog,
     QMessageBox, QPushButton, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget)
 
-from . import sfedu_archive as archive, workspace_pair as pair
+from . import sfedu_archive as archive, workspace_pair as pair, project_files as files
 
 
 ARCHIVE_NAME = "SFEDU-2026-12-25-reports.sqlite"
@@ -67,6 +67,8 @@ class ArchiveDialog(QDialog):
         nav = navigation(self, layout, "Архив ЮФУ 2026")
         from .desktop import app_folder
         self.local = app_folder() / "SFEDU" / ARCHIVE_NAME
+        if not self.local.is_file():
+            self.local = files.root(self.path) / "SFEDU" / ARCHIVE_NAME
         self.quick = self.button(nav, "Принять архив ЮФУ от 25.12.2026", lambda: self.receive(self.local))
         self.quick.setVisible(self.local.is_file())
         self.quick.setToolTip(str(self.local))
@@ -163,7 +165,7 @@ class ArchiveDialog(QDialog):
 
     def receive(self, source=None):
         if source is None:
-            start = str(self.local) if self.local.is_file() else ""
+            start = str(self.local) if self.local.is_file() else str(files.setup(self.path) / "SFEDU")
             filename, _ = QFileDialog.getOpenFileName(
                 self, "Выберите архив опытов ЮФУ", start,
                 "Архивы ЮФУ (SFEDU*.sqlite);;Все базы SQLite (*.sqlite)")
@@ -221,6 +223,11 @@ class ArchiveDialog(QDialog):
                 self.versions.insertItem(0, source.name + " · " + data.digest[:12], data.digest)
             self.versions.setCurrentIndex(self.versions.findData(data.digest))
             self.populate()
+            if source:
+                try:
+                    files.archive_copy(self.path, data.digest)
+                except (ValueError, OSError) as exc:
+                    QMessageBox.warning(self, "Архив принят в базу", f"Отдельная копия не создана. {exc}")
             self.quick.setVisible(self.local.is_file() and
                                   self.versions.findText(ARCHIVE_NAME + " · ", Qt.MatchStartsWith) < 0)
         finally:
@@ -411,7 +418,7 @@ class ArchiveDialog(QDialog):
             raise ValueError("Сначала откройте архив")
         sid = selected(self.npk)[0] if self.tabs.currentWidget() == self.npk else selected(self.tree)[0]
         name = self.data.sources[sid][0]
-        folder = QFileDialog.getExistingDirectory(self, "Сохранить без замены · " + name)
+        folder = QFileDialog.getExistingDirectory(self, "Сохранить без замены · " + name, str(files.setup(self.path) / "SFEDU"))
         if folder:
             target = self.data.export(sid, Path(folder))
             QMessageBox.information(self, "Сохранено", str(target))

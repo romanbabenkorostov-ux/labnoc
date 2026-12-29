@@ -37,6 +37,9 @@ class Sites(QDialog):
                 experiments = QPushButton("Опыты Ф1 и Ф2…")
                 experiments.clicked.connect(lambda: window.guard(self.experiments))
                 row.addWidget(experiments)
+                folder = QPushButton("Файлы участка…")
+                folder.clicked.connect(lambda: window.guard(self.open_files))
+                row.addWidget(folder)
         self.table = grid("История проб по слоям", ("Дата", "Проба", "От, см", "До, см",
                                                      "Методика", "Исполнитель", "Исходная проба"))
         self.table.setSortingEnabled(False)
@@ -78,6 +81,12 @@ class Sites(QDialog):
         self.site.currentIndexChanged.connect(lambda: window.guard(self.points))
         self.point.currentIndexChanged.connect(lambda: window.guard(self.refresh))
         self.reload()
+
+    def open_files(self):
+        from . import project_files as files
+        if not self.site.currentData():
+            raise ValueError("Выберите участок.")
+        self.parent().project_files(files.project(self.path, "Участок_" + self.site.currentData()))
 
     def experiments(self):
         from .soil_experiments import Experiments

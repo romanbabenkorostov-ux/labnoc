@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QTabWidget,
     QTreeWidget, QVBoxLayout, QWidget)
 
-from . import sfedu_analysis as model, sfedu_archive, workspace_pair as pair
+from . import sfedu_analysis as model, sfedu_archive, workspace_pair as pair, project_files as files
 from .sfedu_dialog import navigation, grid, item, selected
 
 
@@ -102,6 +102,7 @@ class AnalysisDialog(QDialog):
         self.reload()
 
     def select_trial(self, trial, graph=False):
+        self.trial = trial
         criteria = {0: trial.pollutant, 2: trial.unit, 3: trial.year, 5: trial.material, 9: trial.sheet}
         with QSignalBlocker(self.filters), QSignalBlocker(self.saved):
             self.saved.setCurrentIndex(0)
@@ -231,7 +232,23 @@ class AnalysisDialog(QDialog):
                 text += " · " + self.criteria
             uid = model.save(self.path, self.data, title.text(), author.text(), text,
                              self.visible if sample else None)
-        self.reload(uid)
+            self.reload(uid)
+            if not sample:
+                try:
+                    files.store(self.folder(5) / (uid + ".txt"),
+                                "\n".join((title.text(), text, author.text(), self.data.digest)).encode("utf-8-sig"))
+                except (OSError, ValueError) as exc:
+                    self.statement.setText(f"Гипотеза сохранена в базе. Файл не создан. {exc}")
+
+    def folder(self, step):
+        trial = getattr(self, "trial", None)
+        if self.saved.currentData():
+            folder = files.selection(self.path, self.nodes[self.saved.currentData()])
+        elif trial:
+            folder = files.project(self.path, files.experiment(trial.sheet, trial.year))
+        else:
+            folder = files.project(self.path, "Архив_" + self.data.digest[:12])
+        return folder / files.STEPS[step]
 
     def draw(self):
         uid = self.hypothesis.currentData()
@@ -339,9 +356,10 @@ class AnalysisDialog(QDialog):
                 return
             if field.text().strip():
                 cca = Path(field.text().strip())
-        folder = QFileDialog.getExistingDirectory(self, "Куда поместить новую папку отчёта")
+        default = self.folder(9) if only else files.project(self.path, "Сводный_отчёт_ЮФУ") / files.STEPS[9]
+        folder = QFileDialog.getExistingDirectory(self, "Куда поместить новую папку отчёта", str(default))
         if folder:
-            target = Path(folder)/("ЮФУ 3.4" if not only else "ЮФУ 3.4 "+only[-8:])
+            target = files.version(Path(folder)/("ЮФУ 3.4" if not only else "ЮФУ 3.4 "+only[-8:]))
             publish(self.path, target, cca, only)
             self.summary.setText(f"Сохранено · {target}")
             from PySide6.QtWidgets import QMessageBox
@@ -357,9 +375,9 @@ class AnalysisDialog(QDialog):
 
     def export(self, *, html=False):
         node = self.nodes[self.saved.currentData()]
-        folder = QFileDialog.getExistingDirectory(self, "Куда сохранить внутреннюю выборку")
+        folder = QFileDialog.getExistingDirectory(self, "Куда сохранить внутреннюю выборку", str(self.folder(5)))
         if folder:
-            target = Path(folder) / (node.uid + (".html" if html else ".xlsx"))
+            target = files.version(Path(folder) / (node.uid + (".html" if html else ".xlsx")))
             report = model.group_report(self.path, node.uid)
             model.export(target, self.data.digest, node, report[1] if report else ())
             self.summary.setText(f"Сохранено · {target}")

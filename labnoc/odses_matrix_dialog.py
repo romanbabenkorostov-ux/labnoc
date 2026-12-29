@@ -100,9 +100,11 @@ def show(window, initial=None):
             plan["selection"] = [choices.item(i).data(Qt.UserRole) for i in range(choices.count())
                                  if choices.item(i).checkState() == Qt.Checked]
             matrix.validate(plan)
-            folder = QFileDialog.getExistingDirectory(dialog, "Папка для задания")
+            from . import project_files as files
+            folder = QFileDialog.getExistingDirectory(dialog, "Папка для задания", str(files.order(window.path, plan) / files.STEPS[2]))
             if folder:
                 output = exchange.issue_plan(window.path, plan, Path(folder))
+                files.collect_after_issue(window, output)
                 dialog.accept()
         except (ValueError, OSError) as exc:
             QMessageBox.warning(dialog, "Проверка задания", str(exc))

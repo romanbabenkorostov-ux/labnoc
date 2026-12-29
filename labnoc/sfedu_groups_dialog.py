@@ -133,7 +133,8 @@ class GroupsDialog(QDialog):
 
     def export(self, *, html=False):
         suffix = ".html" if html else ".xlsx"
-        name, _ = QFileDialog.getSaveFileName(self, "Групповой анализ с результатами", "Группы" + suffix,
+        from .project_files import version
+        name, _ = QFileDialog.getSaveFileName(self, "Групповой анализ с результатами", str(version(self.source.folder(6) / ("Группы" + suffix))),
                                               "HTML (*.html)" if html else "Excel (*.xlsx)")
         if name:
             path = Path(name if name.lower().endswith(suffix) else name + suffix)

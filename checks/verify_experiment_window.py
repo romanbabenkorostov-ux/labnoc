@@ -107,8 +107,9 @@ class ExperimentWindow(unittest.TestCase):
         QTest.qWait(120)
         self.assertIs(window.pages.currentWidget(), window.start)
         window.start.tasks.click()
-        for index, name in enumerate(("find", "plan", "results", "methods")):
-            button = window.questions.widget().findChildren(QPushButton)[index]
+        for title, _, name in window.questions.routes["home"][2]:
+            button = next(b for b in window.questions.widget().findChildren(QPushButton)
+                          if b.accessibleName() == title)
             button.setFocus()
             QTest.keyClick(button, Qt.Key.Key_Space)
             QTest.qWait(100)

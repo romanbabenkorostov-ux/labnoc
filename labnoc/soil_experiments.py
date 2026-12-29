@@ -5,7 +5,7 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel,
                                QPushButton, QTabWidget, QVBoxLayout)
 
-from . import sfedu_scenarios as sc, soil_options as options, soil_recovery
+from . import sfedu_scenarios as sc, soil_options as options, soil_recovery, project_files as files
 from .sfedu_dialog import grid, item
 
 
@@ -145,6 +145,10 @@ class Experiments(QDialog):
         self.resize(1230, 680)
         layout = QVBoxLayout(self)
         self.archive, self.trial = QComboBox(), QComboBox()
+        if not preview:
+            button = QPushButton("Открыть папку опыта")
+            button.clicked.connect(lambda: self.desktop.guard(self.open_files))
+            layout.addWidget(button)
         self.status, self.tabs = QLabel(), QTabWidget()
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
@@ -169,6 +173,12 @@ class Experiments(QDialog):
         self.archive.currentIndexChanged.connect(self.load)
         self.trial.currentIndexChanged.connect(self.show_trial)
         self.load()
+
+    def open_files(self):
+        trial = self.trial.currentData()
+        if not trial:
+            raise ValueError("Выберите опыт ЮФУ.")
+        self.desktop.project_files(files.project(self.path, files.experiment(trial.sheet, trial.year)))
 
     def analyze(self, graph, focus=None):
         from .sfedu_dialog import ArchiveDialog

@@ -7,7 +7,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel,
                                QPushButton, QVBoxLayout)
 
-from . import lab_summaries, soil_course as course
+from . import lab_summaries, soil_course as course, project_files as files
 from .sfedu_dialog import grid, item
 
 
@@ -168,7 +168,8 @@ class Course(QDialog):
 
     def perform(self):
         if self.index == 0:
-            folder = QFileDialog.getExistingDirectory(self, "Папка занятия")
+            home = files.setup(self.desktop.path) / "Обучение" if self.desktop.path else ""
+            folder = QFileDialog.getExistingDirectory(self, "Папка занятия", str(home))
             if folder:
                 self.begin(Path(folder))
         elif self.index == 1:
@@ -188,7 +189,7 @@ class Course(QDialog):
             self.status.setText(self.source.name + " · " + result)
         elif self.index == 8:
             target, _ = QFileDialog.getSaveFileName(self, "Заключение",
-                str(self.db.parent.parent / "Итог.html"), "HTML (*.html)")
+                str(files.version(self.db.parent.parent / "Итог.html")), "HTML (*.html)")
             if target:
                 Path(target).write_text(course.report(self.db, self.uid), encoding="utf-8")
                 self.status.setText("Сохранено · " + target)
@@ -214,6 +215,7 @@ class Summaries(QDialog):
         from contextlib import closing
         super().__init__(parent)
         self.path = path
+        self.training = isinstance(parent, Course)
         self.setWindowTitle("Сводки лаборатории и первичные измерения")
         self.resize(1210, 515)
         layout = QVBoxLayout(self)
@@ -266,15 +268,25 @@ class Summaries(QDialog):
         for i in range(self.table.columnCount()):
             self.table.resizeColumnToContents(i)
 
+    def folder(self, step):
+        if self.training:
+            return self.path.parent.parent
+        return files.order_folder(self.path, self.orders.currentData()) / files.STEPS[step]
+
     def blank(self):
-        target, _ = QFileDialog.getSaveFileName(self, "Новый файл", "Сводка.xlsx", "Excel (*.xlsx)")
+        target, _ = QFileDialog.getSaveFileName(self, "Новый файл", str(files.version(self.folder(2) / "Сводка.xlsx")), "Excel (*.xlsx)")
         if target:
             lab_summaries.template(self.path, self.orders.currentData(), Path(target))
             self.status.setText("Бланк сохранён. Передайте его вместе с книгой задания.")
 
     def receive(self):
-        source, _ = QFileDialog.getOpenFileName(self, "Сводка по вариантам", "", "Excel (*.xlsx)")
+        source, _ = QFileDialog.getOpenFileName(self, "Сводка по вариантам", str(self.folder(3)), "Excel (*.xlsx)")
         if source:
             msg = lab_summaries.receive(self.path, self.orders.currentData(), Path(source))
             self.refresh()
+            if not self.training:
+                try:
+                    files.collect(self.path, self.orders.currentData())
+                except (ValueError, OSError) as exc:
+                    msg += f" Копия не создана. Повторите выгрузку через «Файлы опыта…». {exc}"
             self.status.setText(msg)

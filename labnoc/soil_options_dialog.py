@@ -147,6 +147,15 @@ class Options(QDialog):
         self.store.setEnabled(False)
         self.follow.show()
         self.status.setText("Сценарий сохранён в аналитических выборках выбранной редакции ЮФУ.")
+        from . import project_files as files
+        try:
+            folder = files.project(self.path, "Участок_" + self.m.site) / files.STEPS[7]
+            trial = self.trial.currentData()
+            text = "\n".join((self.saved_id, self.m.description, trial.title, self.goal.currentText(),
+                              self.author.text(), self.basis.text(), self.data.digest))
+            files.store(folder / (self.saved_id + ".txt"), text.encode("utf-8-sig"))
+        except (ValueError, OSError) as exc:
+            self.status.setText(f"Сценарий сохранён в базе. Файл не создан. {exc}")
 
     def monitor(self):
         from .soil_monitoring_dialog import Monitoring
