@@ -61,7 +61,12 @@ class Sites(QDialog):
         layout.addWidget(self.results)
         forecast = QPushButton("Прогноз по выбранному показателю загрязнения…")
         forecast.clicked.connect(lambda: window.guard(self.forecast))
-        layout.addWidget(forecast)
+        actions = QHBoxLayout()
+        layout.addLayout(actions)
+        actions.addWidget(forecast)
+        options = QPushButton("Подбор технологии по измерению…")
+        options.clicked.connect(lambda: window.guard(self.options()))
+        actions.addWidget(options)
         self.table.itemSelectionChanged.connect(lambda: window.guard(self.diagnose))
         self.site.currentIndexChanged.connect(lambda: window.guard(self.points))
         self.point.currentIndexChanged.connect(lambda: window.guard(self.refresh))
@@ -176,6 +181,10 @@ class Sites(QDialog):
                  fields if fields[1] else None)
         for column in range(8):
             self.results.resizeColumnToContents(column)
+
+    def options(self):
+        from .soil_options_dialog import Options
+        Options(self, self.site.currentData(), selected(self.table)[1], selected(self.results)).exec()
 
     def forecast(self):
         from .soil_forecast_dialog import Forecast

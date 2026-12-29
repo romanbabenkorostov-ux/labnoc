@@ -1,0 +1,134 @@
+"""Подбор испытанных технологий по результату обследования."""
+from contextlib import closing
+from sqlite3 import Error
+
+from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QLabel,
+                               QLineEdit, QMessageBox, QPushButton, QTabWidget, QVBoxLayout)
+
+from . import sfedu_scenarios as scenarios, soil_options as options
+from .sfedu_dialog import grid, item
+from .workspace_pair import connect
+
+
+class Options(QDialog):
+    def __init__(self, parent, site, sample, fields):
+        super().__init__(parent)
+        self.path = parent.path
+        self.m = options.measurement(self.path, site, sample, fields)
+        self.setWindowTitle("Участок · подбор технологии для проверочного опыта")
+        self.resize(1060, 690)
+        layout = QVBoxLayout(self)
+        self.status = QLabel()
+        for label in (QLabel(self.m.description), self.status):
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.PlainText)
+            layout.addWidget(label)
+        form = QFormLayout()
+        layout.addLayout(form)
+        self.archive, self.trial, self.goal = QComboBox(), QComboBox(), QComboBox()
+        form.addRow("Редакция архива ЮФУ", self.archive)
+        form.addRow("Опыт и материал", self.trial)
+        form.addRow("Приоритет", self.goal)
+        self.archive.addItem("Выберите архив с повторностями")
+        with closing(connect(self.path, readonly=True)) as db:
+            for digest, name in db.execute("""SELECT digest,name FROM sfedu_archive
+                    WHERE instr(content,CAST('sfedu28' AS BLOB))>0 ORDER BY rowid DESC"""):
+                self.archive.addItem(f"{name} · {digest[:12]}", digest)
+        if self.archive.count() == 1:
+            raise ValueError("Загрузите архив ЮФУ от 28.12.2026 с данными НчГРЭС и Батайского полигона.")
+        self.confirm = QCheckBox("Подтверждаю сопоставимость почвы, назначения, культуры, слоя и методик с опытом")
+        layout.addWidget(self.confirm)
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs)
+        self.tables = []
+        for title, headers in (("Варианты", scenarios.SUMMARY), ("Показатели", scenarios.DETAILS),
+                               ("Фон и источники", scenarios.BACKGROUNDS)):
+            table = grid(title, headers)
+            self.tabs.addTab(table, title)
+            self.tables.append(table)
+        layout.addWidget(QLabel("Отбор для проверки с контролем. Эффект на участке и безопасность продукции не установлены."))
+        self.basis, self.author = QLineEdit(), QLineEdit()
+        self.basis.setPlaceholderText("Чем подтверждена сопоставимость условий? Укажите источник.")
+        self.author.setPlaceholderText("Автор проверки")
+        layout.addWidget(self.basis)
+        layout.addWidget(self.author)
+        self.store = QPushButton("Сохранить сценарий в аналитические выборки ЮФУ")
+        layout.addWidget(self.store)
+        self.archive.currentIndexChanged.connect(self.load)
+        self.trial.currentIndexChanged.connect(self.choose)
+        self.goal.currentIndexChanged.connect(self.calculate)
+        self.confirm.toggled.connect(self.calculate)
+        self.store.clicked.connect(self.save)
+        self.choose()
+
+    def load(self):
+        with QSignalBlocker(self.trial):
+            self.trial.clear()
+            self.choose()
+            digest = self.archive.currentData()
+            if not digest:
+                return
+            try:
+                self.data, self.records = options.load(self.path, digest)
+            except (ValueError, Error, OSError) as exc:
+                self.status.setText(str(exc))
+                return
+            trials = [t for t in scenarios.trials(self.records) if options.report_trial(t)]
+            matches = [t for t in trials if t.pollutant == self.m.indicator]
+            for t in sorted(matches, key=lambda t: bool(options.mismatch(self.m, t))):
+                self.trial.addItem(f"{options.REPORT[t.sheet][1]} · {t.year} · {t.material} · {t.pollutant}, {t.unit}", t)
+            if not matches:
+                names = sorted({t.pollutant for t in trials})
+                self.status.setText("Нет точного совпадения показателя. В архиве есть " + ", ".join(names)
+                                    if names else "В редакции нет подходящих схем опыта.")
+                return
+        self.choose()
+
+    def choose(self):
+        with QSignalBlocker(self.goal), QSignalBlocker(self.confirm):
+            self.confirm.setChecked(False)
+            self.basis.clear()
+            self.goal.clear()
+            trial = self.trial.currentData()
+            if trial:
+                self.goal.addItems([g[0] for g in trial.goals()])
+        self.calculate()
+
+    def calculate(self):
+        self.store.setEnabled(False)
+        for table in self.tables:
+            table.clear()
+        trial = self.trial.currentData()
+        self.confirm.setEnabled(bool(trial and not options.mismatch(self.m, trial)))
+        if not trial:
+            self.status.setText("Выберите редакцию с данными обследуемого показателя.")
+            return
+        try:
+            self.selection, pages = options.evaluate(self.records, self.m, trial, self.goal.currentText())
+        except ValueError as exc:
+            self.status.setText(str(exc))
+            return
+        notes = dict(pages[0][2])
+        text = f"Фон {trial.base} · {notes['Диапазон фона']} {trial.unit}. {notes['Область применения']}"
+        if not self.confirm.isChecked():
+            text += " Перенос на участок не подтверждён."
+        self.status.setText(text)
+        for table, page in zip(self.tables, (pages[1], pages[2], pages[3])):
+            for row in page[2]:
+                if table is self.tables[0] and not self.confirm.isChecked() and row[2] == "Кандидат для проверки":
+                    row = (*row[:2], "Требуется сверка", "Сопоставимость условий участка не подтверждена")
+                item(table, [f"{v:.6g}" if isinstance(v, float) else v for v in row])
+            for i in range(table.columnCount()):
+                table.resizeColumnToContents(i)
+        self.store.setEnabled(self.confirm.isChecked())
+
+    def save(self):
+        try:
+            options.save(self.path, self.data, self.m, self.trial.currentData(), self.goal.currentText(),
+                         self.selection, self.author.text(), self.basis.text())
+        except (ValueError, Error) as exc:
+            QMessageBox.warning(self, "Подбор технологии", str(exc))
+            return
+        self.store.setEnabled(False)
+        self.status.setText("Сценарий сохранён в аналитических выборках выбранной редакции ЮФУ.")
