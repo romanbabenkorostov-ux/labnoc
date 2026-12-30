@@ -2,7 +2,7 @@
 
 |Комплект|Проверка|
 |---|---|
-|[ПочваКонтроль 2026.12.14.20](https://github.com/romanbabenkorostov-ux/labnoc/releases/tag/windows-2026.12.14.20)|Закрытый репозиторий. Размеры и SHA-256 трёх активов подтверждены через GitHub Releases. Установщик и ZIP проверены локально.|
+|ПочваКонтроль 2026.12.14.20 (исторический выпуск)|Закрытый репозиторий. Размеры и SHA-256 трёх активов подтверждены через GitHub Releases. Установщик и ZIP проверены локально.|
 |[ЛабНОЦ для полевых опытов 1.0.0](https://github.com/romanbabenkorostov-ux/digital_shadow/releases/tag/labnoc-public-v1.0.0)|ZIP скачан без входа. SHA-256 совпал с локальной сборкой.|
 |[Презентация](https://github.com/romanbabenkorostov-ux/digital_shadow/blob/main/docs/LabNOC-Field.pptx)|Девять слайдов, одинаковый Git blob a7b3e598a779cfd120b8a8adee4f65d21e46b1b4 в обеих версиях.|
 
