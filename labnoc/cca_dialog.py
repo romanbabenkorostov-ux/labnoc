@@ -19,6 +19,10 @@ class CcaDialog(QDialog):
         self.receive = QPushButton("Сверить и принять XLSX…")
         self.receive.clicked.connect(lambda: parent.guard(self.import_pair))
         layout.addWidget(self.receive)
+        compare = QPushButton("Сверить выборку с JSONL кейса…")
+        compare.setToolTip("Выберите XLSX анализа ЛабНОЦ и JSONL из раздела «Почва и растения по фазам» CCA.")
+        compare.clicked.connect(lambda: parent.guard(self.compare_field))
+        layout.addWidget(compare)
         self.tickets = QComboBox()
         layout.addWidget(self.tickets)
         self.summary = QLabel(wordWrap=True)
@@ -46,6 +50,17 @@ class CcaDialog(QDialog):
         layout.addWidget(self.message)
         self.tickets.currentIndexChanged.connect(lambda: parent.guard(self.display))
         self.refresh()
+
+    def compare_field(self):
+        from .cca_selection import compare_files
+        book, _ = QFileDialog.getOpenFileName(self, "Выборка ЛабНОЦ", "", "Excel (*.xlsx)")
+        if not book:
+            return
+        claims, _ = QFileDialog.getOpenFileName(self, "Измерения CCA", "", "JSONL (*.jsonl)")
+        if claims:
+            n, plots, pairs = compare_files(book, claims)
+            QMessageBox.information(self, "Сверка с CCA",
+                f"Совпало измерений {n}, делянок {plots}, пар почвы и растений по фазам {pairs}. База не изменена.")
 
     def refresh(self, selected=None):
         self.tickets.blockSignals(True)
